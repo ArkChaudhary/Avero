@@ -268,37 +268,37 @@ The LLM should remain an interchangeable intelligence component rather than beco
 
 # **Part II. Initial dataset specification**
 
-Your IKEA dataset has ten columns. I would preserve all ten in the raw dataset, but map them into a canonical internal schema.
-
-First, one small correction: you wrote `nique_id`. I suspect the actual column is `unique_id`. We should inspect the CSV header before making that assumption.
+The P1 inspection identified 18 IKEA source columns. Preserve all 18 in each
+listing's raw source row, then map them into the canonical schema.
 
 ## **1. Mapping the IKEA CSV**
 
-| Original column      | Internal field    | Treatment         |
-| -------------------- | ----------------- | ----------------- |
-| unique_id            | source_row_id     | Preserve          |
-| product_id           | source_product_id | Preserve          |
-| product_name         | name              | Required          |
-| product_type         | product_type      | Preserve          |
-| product_measurements | measurements      | Preserve          |
-| product_description  | description       | Allow null        |
-| main_category        | category          | Preserve          |
-| sub_category         | subcategory       | Preserve          |
-| product_rating       | rating            | Numeric, nullable |
-| product_rating_count | rating_count      | Integer, nullable |
+| Original column      | Canonical field(s) | Treatment |
+| -------------------- | ------------------ | --------- |
+| `unique_id` | `source_listing_id` | Preserve as the source listing/row ID. |
+| `product_id` | `source_product_id` | Convert to string; preserve the original typed value in `source_raw`. |
+| `product_name` | `product_name` | Required listing content. |
+| `product_type` | `product_type` | Optional listing content. |
+| `product_measurements` | `measurements_raw` | Optional; retain the source format. |
+| `product_description` | `description_original`; optionally `description_en` | Preserve source text; populate English text only when confirmed. |
+| `main_category` | `main_category` | Optional listing content. |
+| `sub_category` | `sub_category` | Optional listing content. |
+| `product_rating` | `product_rating` | Optional numeric value. |
+| `product_rating_count` | `product_rating_count` | Optional non-negative integer. |
+| `badge` | `badge` | Optional source value. |
+| `online_sellable` | `online_sellable` | Optional availability/sellability value. |
+| `url` | `url` | Optional validated URL. |
+| `price` | `price` | Required; parse as a decimal. |
+| `currency` | `currency` | Required ISO 4217 currency code. |
+| `discount` | `discount_raw`; optionally `discount_percentage` | Preserve raw; normalise only when understood. |
+| `sale_tag` | `sale_tag` or `sale_tag_raw` | Map known values; preserve unknown values separately. |
+| `country` | `country` | Convert source country name to ISO alpha-2; preserve original in `source_raw`. |
 
-I would also introduce internal fields:
-
-| Internal field      | Purpose                    |
-| ------------------- | -------------------------- |
-| internal_product_id | Stable database identifier |
-| shop_id             | Catalogue ownership        |
-| attributes          | Flexible JSON object       |
-| tags                | Searchable keywords        |
-| use_cases           | Intended uses              |
-| embedding_version   | Embedding model version    |
-| created_at          | Record creation            |
-| updated_at          | Last modification          |
+`source_system` is supplied by the importer (for example, `IKEA`). The
+generated internal product ID and flexible `attributes` are managed by Avero.
+Shop ownership belongs in a separate shop-product assignment, not on the
+shared product. Fields such as tags, use cases, and embedding version may be
+added as separate application-managed data when required.
 
 The additional fields need not exist in the original CSV. They are generated or managed by our application.
 
@@ -306,31 +306,30 @@ The additional fields need not exist in the original CSV. They are generated or 
 
 ```
 
-{
-  "internal_product_id": "prod_00001",
-  "source": {
-    "dataset": "ikea_catalogue",
-    "unique_id": "row_001",
-    "product_id": "ikea_12345"
-  },
-  "shop_id": "dataset_ikea",
-  "name": "Example Product",
-  "product_type": "Furniture",
-  "category": "Living Room",
-  "subcategory": "Storage",
-  "description": null,
-  "measurements": "80x40x120 cm",
-  "rating": 4.5,
-  "rating_count": 120,
-  "attributes": {},
-  "tags": [],
-  "use_cases": [],
-  "embedding_version": null
-}
+product = ProductRecord(
+    source_system="IKEA",
+    source_product_id="10018194",
+)
+listing = ProductListingRecord(
+    product_id=product.id,
+    source_listing_id="10018194-Australia",
+    country="AU",
+    currency="AUD",
+    price="30.00",
+    product_name="ORDNING",
+    source_raw={
+        "unique_id": "10018194-Australia",
+        "product_id": 10018194,
+        "product_name": "ORDNING",
+        # Include the remaining original source columns unchanged.
+    },
+)
 
 ```
 
-The values above are illustrative, not actual IKEA records.
+The values above are illustrative, not actual IKEA records. The shared product
+can have additional listing records for other markets, each with its own
+country, currency, price, URL, and source row.
 
 ### **Why this transformation matters**
 
@@ -372,12 +371,12 @@ Foundation
 
 Tasks:
 
-- Create Git repository.
-- Create Python virtual environment.
-- Install core dependencies.
-- Establish configuration management.
-- Establish logging and error handling.
-- Create basic project documentation.
+- Create Git repository.(done)
+- Create Python virtual environment.(done)
+- Install core dependencies.(done)
+- Establish configuration management.(done)
+- Establish logging and error handling.(done)
+- Create basic project documentation.(done)
 
 Deliverables:
 
@@ -388,7 +387,7 @@ Deliverables:
 
 **Exit condition:** A clean environment can run the project and its tests.
 
-**P1. Dataset inspection**
+**P1. Dataset inspection** (done)
 
 **Objective:** Understand the IKEA dataset before designing transformations.
 
@@ -412,7 +411,7 @@ Deliverables:
 
 **Exit condition:** We understand the dataset's actual structure and limitations.
 
-**P2. Canonical schema**
+**P2. Canonical schema** (Done)
 
 **Objective:** Establish the internal product representation.
 
