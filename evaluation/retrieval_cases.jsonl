@@ -1,0 +1,35 @@
+{"id":"q01","query":"desk for home office","filters":{"country":"GB","max_price":300},"relevant_any":["desk"]}
+{"id":"q02","query":"bookcase","filters":{"country":"GB"},"relevant_any":["bookcase","shelving unit","shelf"]}
+{"id":"q03","query":"double bed frame","filters":{"country":"GB"},"relevant_any":["bed"]}
+{"id":"q04","query":"3 seat sofa","filters":{"country":"GB"},"relevant_any":["sofa"]}
+{"id":"q05","query":"wardrobe with sliding doors","filters":{"country":"GB"},"relevant_any":["wardrobe"]}
+{"id":"q06","query":"bedside lamp","filters":{"country":"GB","max_price":25},"relevant_any":["lamp","light"]}
+{"id":"q07","query":"dining chair","filters":{"country":"US","max_price":100},"relevant_any":["chair"]}
+{"id":"q08","query":"cushion cover","filters":{"country":"GB"},"relevant_any":["cushion"]}
+{"id":"q09","query":"storage box with lid","filters":{"country":"GB"},"relevant_any":["box","storage"]}
+{"id":"q10","query":"kitchen trolley","filters":{"country":"AU"},"relevant_any":["trolley","cart"]}
+{"id":"q11","query":"mirror","filters":{"country":"GB"},"relevant_any":["mirror"]}
+{"id":"q12","query":"plant pot","filters":{"country":"GB","max_price":10},"relevant_any":["pot","plant"]}
+{"id":"q13","query":"duvet cover","filters":{"country":"US"},"relevant_any":["duvet"]}
+{"id":"q14","query":"bathroom shelf","filters":{"country":"GB"},"relevant_any":["shelf","shelving","rack"]}
+{"id":"q15","query":"office chair","filters":{"country":"GB","max_price":150},"relevant_any":["chair"]}
+{"id":"q16","query":"rug","filters":{"country":"GB"},"relevant_any":["rug","mat"]}
+{"id":"q17","query":"blackout curtains","filters":{"country":"GB"},"relevant_any":["curtain","blind"]}
+{"id":"q18","query":"coffee table","filters":{"country":"GB"},"relevant_any":["table"]}
+{"id":"q19","query":"wall clock","filters":{"country":"IE"},"relevant_any":["clock"]}
+{"id":"q20","query":"water bottle","filters":{"country":"GB"},"relevant_any":["bottle"]}
+{"id":"q21","query":"baby cot","filters":{"country":"GB"},"relevant_any":["cot","crib","bed"]}
+{"id":"q22","query":"outdoor chair","filters":{"country":"GB"},"relevant_any":["chair"]}
+{"id":"q23","query":"pendant lamp","filters":{"country":"GB"},"relevant_any":["lamp","pendant"]}
+{"id":"q24","query":"desk","filters":{"country":"GB","online_sellable":true},"relevant_any":["desk"]}
+{"id":"q25","query":"sofa","filters":{"country":"GB","max_price":100},"relevant_any":["sofa"],"allow_empty":true}
+{"id":"q26","query":"frying pan","filters":{"country":"GB","max_price":30},"relevant_any":["pan","frying"]}
+{"id":"q27","query":"towel","filters":{"country":"GB"},"relevant_any":["towel"]}
+{"id":"q28","query":"bedside table","filters":{"country":"GB"},"relevant_any":["table"]}
+{"id":"q29","query":"laptop stand","filters":{"country":"GB"},"relevant_any":["stand","desk"]}
+{"id":"q30","query":"candle holder","filters":{"country":"GB"},"relevant_any":["candle"]}
+{"id":"n01","query":"dvargdunort","filters":{},"expected_source_product_ids":["30548852"]}
+{"id":"n02","query":"BEGONIA potted plant","filters":{},"expected_source_product_ids":["30553631"]}
+{"id":"n03","query":"VISKAFORS 2-seat sofa","filters":{},"expected_source_product_ids":["79443212"]}
+{"id":"n04","query":"GULKAVLE pillow","filters":{},"expected_source_product_ids":["70518688"]}
+{"id":"n05","query":"lanespelare accessories stand","filters":{},"expected_source_product_ids":["60511362"]}

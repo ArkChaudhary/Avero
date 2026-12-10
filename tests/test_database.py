@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from config.settings import PROJECT_ROOT, settings
-from core.database import connect, init_db, resolve_db_path
+from core.database import LATEST_VERSION, connect, init_db, resolve_db_path
 
 EXPECTED_TABLES = {
     "shops",
@@ -16,6 +16,8 @@ EXPECTED_TABLES = {
     "shop_products",
     "import_runs",
     "import_rejects",
+    "product_canonical_listing",
+    "product_fts",
 }
 
 
@@ -38,8 +40,8 @@ def table_names(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_init_db_creates_all_tables(conn: sqlite3.Connection) -> None:
-    assert table_names(conn) == EXPECTED_TABLES
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert EXPECTED_TABLES.issubset(table_names(conn))
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
 
 
 def test_init_db_is_idempotent(tmp_path: Path) -> None:
@@ -54,11 +56,14 @@ def test_init_db_is_idempotent(tmp_path: Path) -> None:
 
         init_db(connection)
 
-        assert table_names(connection) == EXPECTED_TABLES
+        assert EXPECTED_TABLES.issubset(table_names(connection))
         assert (
             connection.execute("SELECT COUNT(*) FROM shops").fetchone()[0] == 1
         )
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert (
+            connection.execute("PRAGMA user_version").fetchone()[0]
+            == LATEST_VERSION
+        )
     finally:
         connection.close()
 

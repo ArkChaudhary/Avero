@@ -1,4 +1,4 @@
-"""SQLite connection and schema-management helpers.
+﻿"""SQLite connection and schema-management helpers.
 
 The database uses plain ``sqlite3`` (no ORM). UUIDs are stored as TEXT,
 timestamps as ISO-8601 UTC TEXT and booleans as 0/1/NULL. The schema itself is
@@ -7,6 +7,7 @@ versioned with SQLite's ``PRAGMA user_version``.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -15,9 +16,31 @@ from core.exceptions import ConfigurationError, OperationError
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
 INIT_SQL_PATH = SQL_DIR / "001_init.sql"
-SCHEMA_VERSION = 1
-
 _SQLITE_PREFIX = "sqlite:///"
+_MIGRATION_RE = re.compile(r"^(\d+)_.*\.sql$", re.IGNORECASE)
+
+
+def _discover_migrations() -> list[tuple[int, Path]]:
+    """Return ``(version, path)`` pairs for ``NNN_*.sql`` files, in order."""
+    migrations: list[tuple[int, Path]] = []
+    for path in SQL_DIR.glob("*.sql"):
+        match = _MIGRATION_RE.match(path.name)
+        if match:
+            migrations.append((int(match.group(1)), path))
+    migrations.sort(key=lambda item: item[0])
+    # Ensure no duplicate version numbers.
+    seen: set[int] = set()
+    for version, path in migrations:
+        if version in seen:
+            raise OperationError(f"Duplicate migration version {version}: {path}")
+        seen.add(version)
+    return migrations
+
+
+_MIGRATIONS = _discover_migrations()
+LATEST_VERSION = _MIGRATIONS[-1][0] if _MIGRATIONS else 0
+# Backwards-compatible name used by older code/tests.
+SCHEMA_VERSION = LATEST_VERSION
 
 
 def resolve_db_path(url: str | None = None) -> Path:
@@ -63,23 +86,30 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
 
 
 def init_db(conn: sqlite3.Connection) -> None:
-    """Create the schema when the database is still at version 0.
+    """Apply pending SQL migrations in numeric order.
 
-    The operation is idempotent: calling it again on a version-1 database does
-    nothing.
+    The database version is tracked with ``PRAGMA user_version``. Each
+    ``NNN_*.sql`` file whose number is greater than the current version is
+    executed, and ``user_version`` is set to that number after the file is
+    applied. The operation is idempotent: calling it again when the database is
+    already at the latest version does nothing.
     """
 
     version = int(conn.execute("PRAGMA user_version").fetchone()[0])
 
-    if version == SCHEMA_VERSION:
+    if version == LATEST_VERSION:
         return
-    if version != 0:
+    if version > LATEST_VERSION:
         raise OperationError(
             f"Unsupported database schema version {version}; "
-            f"expected {SCHEMA_VERSION}"
+            f"latest known version is {LATEST_VERSION}"
         )
 
-    ddl = INIT_SQL_PATH.read_text(encoding="utf-8")
-    conn.executescript(ddl)
-    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-    conn.commit()
+    for migration_version, path in _MIGRATIONS:
+        if migration_version <= version:
+            continue
+        ddl = path.read_text(encoding="utf-8")
+        conn.executescript(ddl)
+        conn.execute(f"PRAGMA user_version = {migration_version}")
+        conn.commit()
+        version = migration_version

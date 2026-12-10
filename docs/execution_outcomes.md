@@ -940,3 +940,14 @@ ORDER BY l.country;
 
 This demonstrates the shared-product model: one internal product UUID has three
 market-specific listings with independent country, currency, price, and URL.
+
+# P4B spike : Sales loop and vague-query baseline
+
+The S0-S3 sales spike (model client, intent extraction, grounded answers and
+session flow) is documented in `docs/sales_spike.md`. On the ten vague queries
+in `evaluation/vague_cases.jsonl`, keyword search scored `hit_at_k_rate = 0.40`
+with a zero-result rate of `0.00` (see `evaluation/baseline_vague.json`).
+
+Decision rule: embeddings (P4B) are justified if `hit_at_k_rate` is below 0.70
+**or** the zero-result rate is above 0.20. The first condition holds, so
+embeddings are justified; the zero-result condition does not.

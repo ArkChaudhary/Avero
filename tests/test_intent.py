@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+
+from core.model import StubModel
+from services.intent import SalesIntent, extract_intent, intent_to_filters
+
+
+def test_valid_json_returns_ok() -> None:
+    model = StubModel(
+        [
+            json.dumps(
+                {
+                    "query": "desk lamp",
+                    "country": "gb",
+                    "max_price": 30,
+                    "online_sellable": True,
+                    "min_rating": 4.0,
+                }
+            )
+        ]
+    )
+
+    intent, status = extract_intent(model, "a desk lamp under 30", "GB")
+
+    assert status == "ok"
+    assert intent.query == "desk lamp"
+    assert intent.country == "GB"
+    assert intent.max_price == Decimal("30")
+    assert intent.online_sellable is True
+    assert intent.min_rating == 4.0
+    assert len(model.calls) == 1
+    assert model.calls[0]["temperature"] == 0
+    assert model.calls[0]["json_schema"] == SalesIntent.model_json_schema()
+
+
+def test_invalid_then_valid_is_retried() -> None:
+    model = StubModel(["this is not json", '{"query": "lamp"}'])
+
+    intent, status = extract_intent(model, "lamp", "GB")
+
+    assert status == "retried"
+    assert intent.query == "lamp"
+    assert len(model.calls) == 2
+    retry_messages = model.calls[1]["messages"]
+    assert retry_messages[-1]["role"] == "user"
+    assert "invalid" in retry_messages[-1]["content"].lower()
+
+
+def test_invalid_twice_falls_back_to_raw_message() -> None:
+    model = StubModel(["not json", "still not json"])
+    message = "  a cosy throw for the sofa  "
+
+    intent, status = extract_intent(model, message, "GB")
+
+    assert status == "fallback"
+    assert intent.query == message.strip()
+    assert intent.country is None
+    assert len(model.calls) == 2
+
+
+def test_fenced_json_is_parsed() -> None:
+    model = StubModel(['```json\n{"query": "rug"}\n```'])
+
+    intent, status = extract_intent(model, "a rug", "GB")
+
+    assert status == "ok"
+    assert intent.query == "rug"
+
+
+def test_fenced_json_with_leading_text_is_parsed() -> None:
+    model = StubModel(['Here you go:\n```json\n{"query": "rug"}\n```'])
+
+    intent, status = extract_intent(model, "a rug", "GB")
+
+    assert status == "ok"
+    assert intent.query == "rug"
+
+
+def test_unknown_country_becomes_none() -> None:
+    model = StubModel(['{"query": "sofa", "country": "ZZ"}'])
+
+    intent, status = extract_intent(model, "sofa", "GB")
+
+    assert status == "ok"
+    assert intent.country is None
+
+
+def test_negative_and_zero_prices_are_dropped() -> None:
+    model = StubModel(
+        ['{"query": "lamp", "min_price": -5, "max_price": 0}']
+    )
+
+    intent, status = extract_intent(model, "lamp", "GB")
+
+    assert status == "ok"
+    assert intent.min_price is None
+    assert intent.max_price is None
+
+
+def test_min_price_above_max_price_drops_both() -> None:
+    model = StubModel(
+        ['{"query": "lamp", "min_price": 100, "max_price": 20}']
+    )
+
+    intent, status = extract_intent(model, "lamp", "GB")
+
+    assert status == "ok"
+    assert intent.min_price is None
+    assert intent.max_price is None
+
+
+def test_previous_intent_is_passed_to_the_model() -> None:
+    previous = SalesIntent(query="lamp", country="GB", max_price=Decimal("50"))
+    model = StubModel(['{"query": "lamp", "country": "GB", "max_price": 30}'])
+
+    intent, status = extract_intent(
+        model, "actually under 30", "GB", previous=previous
+    )
+
+    assert status == "ok"
+    assert intent.max_price == Decimal("30")
+    prompt_text = "\n".join(m["content"] for m in model.calls[0]["messages"])
+    assert "Previous intent" in prompt_text
+    assert "lamp" in prompt_text
+    assert "50" in prompt_text
+
+
+def test_intent_to_filters_applies_default_country() -> None:
+    intent = SalesIntent(query="lamp", min_price=Decimal("10"))
+
+    filters = intent_to_filters(intent, "GB")
+
+    assert filters.country == "GB"
+    assert filters.min_price == Decimal("10")
+    assert filters.max_price is None
+
+
+def test_intent_to_filters_keeps_named_country() -> None:
+    intent = SalesIntent(query="lamp", country="US")
+
+    filters = intent_to_filters(intent, "GB")
+
+    assert filters.country == "US"

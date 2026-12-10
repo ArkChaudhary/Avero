@@ -1,0 +1,10 @@
+{"id":"v01","query":"something cozy for a small bedroom","filters":{"country":"GB"},"relevant_any":["throw","blanket","cushion","lamp","rug","duvet","pillow","bed"]}
+{"id":"v02","query":"keep my kids' toys tidy","filters":{"country":"GB"},"relevant_any":["toy","storage","box","trolley","bin"]}
+{"id":"v03","query":"a place to sit and read","filters":{"country":"GB"},"relevant_any":["armchair","chair","sofa","reading"]}
+{"id":"v04","query":"make my balcony nice","filters":{"country":"GB"},"relevant_any":["balcony","outdoor","plant","chair","table","cushion","lantern"]}
+{"id":"v05","query":"somewhere to hang my coats","filters":{"country":"GB"},"relevant_any":["hook","coat","rack","hanger","wardrobe"]}
+{"id":"v06","query":"gift for someone who loves cooking","filters":{"country":"GB"},"relevant_any":["pan","knife","pot","kitchen","utensil","board"]}
+{"id":"v07","query":"organise a messy desk","filters":{"country":"GB"},"relevant_any":["desk","organiser","drawer","tray","box"]}
+{"id":"v08","query":"help my toddler sleep","filters":{"country":"GB"},"relevant_any":["cot","bed","night light","blackout","duvet","baby"]}
+{"id":"v09","query":"dark room needs brighter lighting","filters":{"country":"GB"},"relevant_any":["lamp","light","led","bulb","pendant"]}
+{"id":"v10","query":"cheap way to decorate a student room","filters":{"country":"GB","max_price":20},"relevant_any":["frame","poster","plant","cushion","light","lamp","throw"]}
