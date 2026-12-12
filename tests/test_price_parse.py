@@ -20,6 +20,8 @@ from services.price_parse import parse_price_bounds
         ("between 20 and 40", (Decimal("20"), Decimal("40"))),
         ("20-40", (Decimal("20"), Decimal("40"))),
         ("a lamp for £30", (None, None)),
+        ("my budget is £200", (None, Decimal("200"))),
+        ("budget 150", (None, Decimal("150"))),
         ("under 1,000", (None, Decimal("1000"))),
         ("a nice lamp", (None, None)),
         ("no more than 0", (None, None)),

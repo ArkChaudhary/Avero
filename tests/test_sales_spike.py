@@ -54,13 +54,13 @@ def test_follow_up_passes_previous_intent_and_updates_filters(
     session = SalesSession(search_db, model, "GB")
 
     session.handle("a desk")
-    reply = session.handle("my budget is under 200")
+    reply = session.handle("my budget is 200")
 
+    # Non-empty fresh query "desk" is a new topic; price comes from "my budget is 200".
     assert reply.filters["max_price"] == Decimal("200")
     extract_call = model.calls[2]
     prompt_text = "\n".join(m["content"] for m in extract_call["messages"])
-    assert "Previous intent" in prompt_text
-    assert "desk" in prompt_text
+    assert "Previous intent" not in prompt_text
 
 
 def test_message_without_query_returns_ask_reply_and_one_model_call(
@@ -147,3 +147,31 @@ def test_reset_clears_previous_intent(search_db: sqlite3.Connection) -> None:
     extract_call = model.calls[2]
     prompt_text = "\n".join(m["content"] for m in extract_call["messages"])
     assert "Previous intent" not in prompt_text
+
+
+def test_thanks_after_search_returns_ask_reply_and_no_extra_search(
+    search_db: sqlite3.Connection,
+) -> None:
+    """Case 3: 'a desk lamp under £30', then 'thanks, that's all' (stub null query)
+    -> ASK_REPLY, no hits, intent.query is None, and no extra model call for search.
+    First turn = intent+answer (2 calls), second = intent only (1 call) => 3 total.
+    """
+    model = StubModel(
+        [
+            _intent(query="desk lamp", max_price=30),
+            json.dumps({"choice": [1], "reason": "A good desk lamp."}),
+            json.dumps({"query": None}),
+        ]
+    )
+    session = SalesSession(search_db, model, "GB")
+
+    first = session.handle("a desk lamp under £30")
+    assert first.hits  # first turn did a real search
+
+    reply = session.handle("thanks, that's all")
+
+    assert reply.text == ASK_REPLY
+    assert reply.hits == []
+    assert reply.intent.query is None
+    # 1st turn: intent + answer = 2 calls; 2nd turn: intent only = 1 call; total 3.
+    assert len(model.calls) == 3

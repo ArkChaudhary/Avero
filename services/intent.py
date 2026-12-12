@@ -37,7 +37,7 @@ Rules:
 - Do not put prices, budgets or numbers in query.
 - Do not output price fields. Leave min_price and max_price null (code fills them).
 - country is a two-letter code, only if the customer names a country.
-- If a previous intent is supplied, update it. Keep earlier fields unless the customer changes them, and clear fields they retract.
+- Extract the intent from the current customer message only.
 - The shop's default market is {default_country}; do not set country unless the customer names one.
 
 Examples:
@@ -96,24 +96,89 @@ def _post_validate(intent: SalesIntent) -> SalesIntent:
     return intent.model_copy(update=updates) if updates else intent
 
 
-def _apply_price_bounds(
-    intent: SalesIntent,
-    message: str,
-    previous: SalesIntent | None,
+_REFINEMENT_KEYWORDS = (
+    "cheaper",
+    "cheap",
+    "expensive",
+    "another",
+    "other",
+    "different",
+    "only",
+    "instead",
+    "more",
+    "less",
+    "bigger",
+    "smaller",
+)
+
+
+def merge_intent(
+    previous: SalesIntent | None, fresh: SalesIntent, message: str
 ) -> SalesIntent:
-    """Overwrite the model's price fields with the deterministic parse.
+    """Merge a stateless fresh intent with previous context using code rules.
 
-    The model's own price values are never trusted. A price phrase in the new
-    message always wins; otherwise a follow-up inherits the previous bounds.
+    Prices are never taken from the model. They come from parse_price_bounds(message).
+    On a refinement with no price phrase, inherit previous deterministic bounds.
     """
-    min_price, max_price = parse_price_bounds(message)
-    if min_price is None and max_price is None and previous is not None:
-        min_price, max_price = previous.min_price, previous.max_price
+    parsed_min, parsed_max = parse_price_bounds(message)
+    has_price_phrase = parsed_min is not None or parsed_max is not None
+    fresh_query = (fresh.query or "").strip()
 
-    if (min_price, max_price) == (intent.min_price, intent.max_price):
-        return intent
-    return intent.model_copy(
-        update={"min_price": min_price, "max_price": max_price}
+    # New topic: fresh query is non-empty -> return fresh intent only.
+    if fresh_query:
+        return fresh.model_copy(
+            update={
+                "query": fresh_query,
+                "min_price": parsed_min,
+                "max_price": parsed_max,
+            }
+        )
+
+    # No previous: return fresh intent with normalised query and parsed prices.
+    if previous is None:
+        return fresh.model_copy(
+            update={
+                "query": fresh_query or None,
+                "min_price": parsed_min,
+                "max_price": parsed_max,
+            }
+        )
+
+    # Refinement: empty fresh query but message indicates an update to previous.
+    message_lower = message.lower()
+    is_refinement = (
+        has_price_phrase
+        or fresh.online_sellable is not None
+        or fresh.min_rating is not None
+        or any(keyword in message_lower for keyword in _REFINEMENT_KEYWORDS)
+    )
+    if is_refinement:
+        if has_price_phrase:
+            min_price, max_price = parsed_min, parsed_max
+        else:
+            min_price, max_price = previous.min_price, previous.max_price
+        return SalesIntent(
+            query=previous.query,
+            country=fresh.country if fresh.country is not None else previous.country,
+            min_price=min_price,
+            max_price=max_price,
+            online_sellable=(
+                fresh.online_sellable
+                if fresh.online_sellable is not None
+                else previous.online_sellable
+            ),
+            min_rating=(
+                fresh.min_rating if fresh.min_rating is not None else previous.min_rating
+            ),
+        )
+
+    # Otherwise (e.g. "thanks, that's all"): return fresh intent, nothing inherited.
+    return fresh.model_copy(
+        update={
+            "query": fresh_query or None,
+            "min_price": parsed_min,
+            "max_price": parsed_max,
+        }
     )
 
 
@@ -131,22 +196,15 @@ def extract_intent(
         {
             "role": "system",
             "content": _SYSTEM_PROMPT.format(default_country=default_country),
-        }
+        },
+        {"role": "user", "content": message},
     ]
-    if previous is not None:
-        messages[0]["content"] += (
-            "\nPrevious intent (update it, keep fields unless they change, "
-            f"clear fields the customer retracts): {previous.model_dump_json()}"
-        )
-    messages.append({"role": "user", "content": message})
 
     schema = SalesIntent.model_json_schema()
 
     raw = model.chat(messages, json_schema=schema, temperature=0)
     try:
-        intent = _apply_price_bounds(
-            _post_validate(_parse_intent(raw)), message, previous
-        )
+        intent = merge_intent(previous, _post_validate(_parse_intent(raw)), message)
         return intent, "ok"
     except (ValueError, ValidationError) as first_error:
         retry_messages = list(messages)
@@ -163,9 +221,7 @@ def extract_intent(
 
     raw = model.chat(retry_messages, json_schema=schema, temperature=0)
     try:
-        intent = _apply_price_bounds(
-            _post_validate(_parse_intent(raw)), message, previous
-        )
+        intent = merge_intent(previous, _post_validate(_parse_intent(raw)), message)
         return intent, "retried"
     except (ValueError, ValidationError):
         return SalesIntent(query=message.strip()[:200]), "fallback"

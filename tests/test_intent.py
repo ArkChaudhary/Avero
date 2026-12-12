@@ -111,7 +111,8 @@ def test_min_price_above_max_price_drops_both() -> None:
     assert intent.max_price is None
 
 
-def test_previous_intent_is_passed_to_the_model() -> None:
+def test_previous_intent_is_not_sent_to_the_model() -> None:
+    """Previous intent must not be sent to the model; code merge applies prices."""
     previous = SalesIntent(query="lamp", country="GB", max_price=Decimal("50"))
     model = StubModel(['{"query": "lamp", "country": "GB", "max_price": 30}'])
 
@@ -120,11 +121,11 @@ def test_previous_intent_is_passed_to_the_model() -> None:
     )
 
     assert status == "ok"
+    # "actually under 30" with a non-empty fresh query is a new topic -> parsed price wins.
     assert intent.max_price == Decimal("30")
     prompt_text = "\n".join(m["content"] for m in model.calls[0]["messages"])
-    assert "Previous intent" in prompt_text
-    assert "lamp" in prompt_text
-    assert "50" in prompt_text
+    assert "Previous intent" not in prompt_text
+    assert previous.model_dump_json() not in prompt_text
 
 
 def test_model_prices_ignored_and_max_only_phrase_parsed() -> None:
@@ -139,24 +140,28 @@ def test_model_prices_ignored_and_max_only_phrase_parsed() -> None:
 
 def test_follow_up_without_price_keeps_previous_bounds() -> None:
     previous = SalesIntent(query="lamp", country="GB", max_price=Decimal("50"))
-    model = StubModel([json.dumps({"query": "lamp", "country": "GB"})])
+    # null query makes this a genuine refinement (no new topic).
+    model = StubModel([json.dumps({"query": None, "country": "GB"})])
 
     intent, status = extract_intent(
         model, "a cheaper one", "GB", previous=previous
     )
 
     assert status == "ok"
+    assert intent.query == "lamp"
     assert intent.max_price == Decimal("50")
     assert intent.min_price is None
 
 
 def test_follow_up_with_price_phrase_replaces_bounds() -> None:
     previous = SalesIntent(query="lamp", country="GB", max_price=Decimal("50"))
-    model = StubModel([json.dumps({"query": "lamp", "country": "GB"})])
+    # null query + price phrase = refinement via price phrase.
+    model = StubModel([json.dumps({"query": None, "country": "GB"})])
 
     intent, status = extract_intent(model, "over 100", "GB", previous=previous)
 
     assert status == "ok"
+    assert intent.query == "lamp"
     assert intent.min_price == Decimal("100")
     assert intent.max_price is None
 
@@ -188,6 +193,8 @@ def test_system_prompt_contains_product_noun_rules_and_examples() -> None:
     assert intent.query == "toy storage box"
     system_prompt = model.calls[0]["messages"][0]["content"]
     assert "product nouns" in system_prompt
+    assert "Extract the intent from the current customer message only." in system_prompt
+    assert "previous intent" not in system_prompt.lower()
     for example in [
         "toy storage box",
         "armchair",
@@ -199,3 +206,83 @@ def test_system_prompt_contains_product_noun_rules_and_examples() -> None:
         "desk organiser",
     ]:
         assert example in system_prompt
+
+
+def test_refinement_keeps_previous_query_and_inherited_price() -> None:
+    """Case 1: 'a desk lamp under £30' then 'a cheaper one' keeps query and max price."""
+    previous = SalesIntent(query="desk lamp", country="GB", max_price=Decimal("30"))
+    model = StubModel([json.dumps({"query": None})])
+
+    intent, status = extract_intent(model, "a cheaper one", "GB", previous=previous)
+
+    assert status == "ok"
+    assert intent.query == "desk lamp"
+    assert intent.max_price == Decimal("30")
+    assert intent.min_price is None
+
+
+def test_new_topic_with_own_query_clears_previous_price() -> None:
+    """Case 2: 'a desk lamp under £30' then 'table' is a new topic; price cleared."""
+    previous = SalesIntent(query="desk lamp", country="GB", max_price=Decimal("30"))
+    model = StubModel([json.dumps({"query": "table"})])
+
+    intent, status = extract_intent(model, "table", "GB", previous=previous)
+
+    assert status == "ok"
+    assert intent.query == "table"
+    assert intent.max_price is None
+    assert intent.min_price is None
+
+
+def test_refinement_keeps_query_and_applies_new_constraint() -> None:
+    """Case 4: 'bookcase' then 'show me only ones I can buy online' keeps query."""
+    previous = SalesIntent(query="bookcase", country="GB")
+    model = StubModel([json.dumps({"query": None, "online_sellable": True})])
+
+    intent, status = extract_intent(
+        model, "show me only ones I can buy online", "GB", previous=previous
+    )
+
+    assert status == "ok"
+    assert intent.query == "bookcase"
+    assert intent.online_sellable is True
+
+
+def test_second_prompt_contains_no_previous_intent_text() -> None:
+    """Case 5: second model call prompt contains no text from the first intent."""
+    model = StubModel(
+        [
+            json.dumps({"query": "desk lamp", "max_price": 30}),
+            json.dumps({"query": None}),
+        ]
+    )
+
+    first_intent, status1 = extract_intent(
+        model, "a desk lamp under \u00a330", "GB"
+    )
+    assert status1 == "ok"
+    assert first_intent.query == "desk lamp"
+
+    second_intent, status2 = extract_intent(
+        model, "a cheaper one", "GB", previous=first_intent
+    )
+    assert status2 == "ok"
+
+    second_prompt = model.calls[1]["messages"]
+    prompt_text = "\n".join(m["content"] for m in second_prompt)
+    assert "Previous intent" not in prompt_text
+    assert "desk lamp" not in prompt_text
+    assert first_intent.model_dump_json() not in prompt_text
+
+
+def test_new_message_with_own_price_phrase_uses_own_bounds_on_refinement() -> None:
+    """Case 6: refinement with own price phrase uses its own bounds, keeps query."""
+    previous = SalesIntent(query="lamp", country="GB", max_price=Decimal("50"))
+    model = StubModel([json.dumps({"query": None})])
+
+    intent, status = extract_intent(model, "under 20", "GB", previous=previous)
+
+    assert status == "ok"
+    assert intent.query == "lamp"
+    assert intent.max_price == Decimal("20")
+    assert intent.min_price is None

@@ -124,10 +124,22 @@ print(f"Latency: {elapsed_s:.2f}s")
 
 # %% Pipeline test: five sample messages through SalesSession.
 from core.database import connect, init_db
+from services.intent import extract_intent
 from services.sales_spike import SalesSession
+from services.search_index import rebuild_search_index
 
 conn = connect(WORK_ROOT / DB_RELATIVE)
 init_db(conn)
+
+fts_count = conn.execute("SELECT COUNT(*) FROM product_fts").fetchone()[0]
+canonical_count = conn.execute(
+    "SELECT COUNT(*) FROM product_canonical_listing"
+).fetchone()[0]
+print("product_fts rows:", fts_count)
+print("product_canonical_listing rows:", canonical_count)
+if fts_count == 0:
+    report = rebuild_search_index(conn)
+    print("Rebuilt search index:", report)
 
 session = SalesSession(conn, model, country="GB")
 SAMPLE_MESSAGES = [
@@ -139,15 +151,21 @@ SAMPLE_MESSAGES = [
 ]
 
 for message in SAMPLE_MESSAGES:
+    session.reset()
     reply = session.handle(message)
     print("=" * 72)
     print("MESSAGE:", message)
     print("INTENT:", json.dumps(reply.intent.model_dump(mode="json"), indent=2))
     print("STATUS:", reply.intent_status)
+    print("FILTERS:", reply.filters)
     print("HITS:", [hit.product_name for hit in reply.hits])
     print("ANSWER:", reply.text)
     print("UNGROUNDED:", reply.ungrounded)
     print("TIMINGS_MS:", json.dumps(reply.timings_ms, indent=2))
+
+for probe in ["table", "coffee table", "wardrobe", "a rug for my living room", "lamp"]:
+    probe_intent, probe_status = extract_intent(model, probe, default_country="GB")
+    print(f"{probe} -> {probe_intent.query}, {probe_status}")
 
 # %% Gradio chat: chatbot, country selector and a JSON inspection panel.
 subprocess.run(

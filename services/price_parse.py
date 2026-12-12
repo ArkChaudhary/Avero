@@ -49,12 +49,20 @@ _RANGE_DASH = re.compile(
 )
 
 # Max phrases (multi-word before shorter ones). "no more than" must come before "more than".
+# Budget phrases are listed longest-first within the family ("my budget is", "budget is",
+# "budget of", then bare "budget"); earliest-position matching keeps "my budget is 200" intact.
 _MAX_PHRASES = [
     "no more than",
     "at most",
     "up to",
     "less than",
     "cheaper than",
+    "my budget is",
+    "budget is",
+    "budget of",
+    "budget",
+    "around",
+    "about",
     "under",
     "below",
     "within",
