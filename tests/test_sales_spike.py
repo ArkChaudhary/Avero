@@ -18,7 +18,14 @@ def _intent(**overrides: object) -> str:
 def test_full_turn_returns_hits_answer_and_timings(
     search_db: sqlite3.Connection,
 ) -> None:
-    model = StubModel([_intent(), "MICKE is a good desk for home office work."])
+    model = StubModel(
+        [
+            _intent(),
+            json.dumps(
+                {"choice": [1], "reason": "A good desk for home office work."}
+            ),
+        ]
+    )
     session = SalesSession(search_db, model, "GB")
 
     reply = session.handle("a desk for working from home")
@@ -39,15 +46,15 @@ def test_follow_up_passes_previous_intent_and_updates_filters(
     model = StubModel(
         [
             _intent(),
-            "MICKE is a good desk.",
+            json.dumps({"choice": [1], "reason": "A good desk."}),
             _intent(max_price=200),
-            "MICKE still fits the new budget.",
+            json.dumps({"choice": [1], "reason": "Still fits the new budget."}),
         ]
     )
     session = SalesSession(search_db, model, "GB")
 
     session.handle("a desk")
-    reply = session.handle("my budget is 200")
+    reply = session.handle("my budget is under 200")
 
     assert reply.filters["max_price"] == Decimal("200")
     extract_call = model.calls[2]
@@ -95,7 +102,14 @@ def test_search_with_no_hits_returns_no_results_and_one_model_call(
 def test_ungrounded_product_name_is_reported(
     search_db: sqlite3.Connection,
 ) -> None:
-    model = StubModel([_intent(), "Try MICKE, or FAKENAME if you prefer."])
+    model = StubModel(
+        [
+            _intent(),
+            json.dumps(
+                {"choice": [1], "reason": "Try MICKE, or FAKENAME if you prefer."}
+            ),
+        ]
+    )
     session = SalesSession(search_db, model, "GB")
 
     reply = session.handle("a desk")
@@ -104,7 +118,9 @@ def test_ungrounded_product_name_is_reported(
 
 
 def test_country_filter_is_respected(search_db: sqlite3.Connection) -> None:
-    model = StubModel([_intent(), "A desk option."])
+    model = StubModel(
+        [_intent(), json.dumps({"choice": [1], "reason": "A desk option."})]
+    )
     session = SalesSession(search_db, model, "GB")
 
     reply = session.handle("a desk")
@@ -117,9 +133,9 @@ def test_reset_clears_previous_intent(search_db: sqlite3.Connection) -> None:
     model = StubModel(
         [
             _intent(),
-            "MICKE is a good desk.",
+            json.dumps({"choice": [1], "reason": "A good desk."}),
             _intent(max_price=200),
-            "MICKE fits the budget.",
+            json.dumps({"choice": [1], "reason": "Fits the budget."}),
         ]
     )
     session = SalesSession(search_db, model, "GB")

@@ -70,9 +70,10 @@ except subprocess.CalledProcessError as exc:
     subprocess.run("apt-get update && apt-get install -y zstd", shell=True, check=True)
     install_ollama()
 
+ollama_log = open("/content/ollama.log", "w")
 server = subprocess.Popen(
     ["ollama", "serve"],
-    stdout=subprocess.DEVNULL,
+    stdout=ollama_log,
     stderr=subprocess.STDOUT,
 )
 
@@ -98,15 +99,18 @@ def wait_for_ollama(timeout_s: int = 90) -> None:
 wait_for_ollama()
 subprocess.run(["ollama", "pull", MODEL_ID], check=True)
 print("Ollama is serving", MODEL_ID)
+if shutil.which("nvidia-smi") is None:
+    raise RuntimeError("No GPU detected: nvidia-smi is not available")
 print("GPU found:")
-subprocess.run(["nvidia-smi"], check=False)
+result = subprocess.run(["nvidia-smi"], capture_output=True, text=True)
+print(result.stdout)
 
 # %% Smoke test: one chat call and its latency.
 import time
 
 from core.model import OllamaModel
 
-model = OllamaModel(MODEL_ID)
+model = OllamaModel(MODEL_ID, timeout_s=600)
 
 started = time.perf_counter()
 smoke_reply = model.chat(
@@ -121,11 +125,9 @@ print(f"Latency: {elapsed_s:.2f}s")
 # %% Pipeline test: five sample messages through SalesSession.
 from core.database import connect, init_db
 from services.sales_spike import SalesSession
-from services.search_index import rebuild_search_index
 
 conn = connect(WORK_ROOT / DB_RELATIVE)
 init_db(conn)
-rebuild_search_index(conn)
 
 session = SalesSession(conn, model, country="GB")
 SAMPLE_MESSAGES = [
@@ -153,11 +155,17 @@ subprocess.run(
     check=False,
 )
 
+import sqlite3
+
 import gradio as gr
+
+ui_conn = sqlite3.connect(WORK_ROOT / DB_RELATIVE, check_same_thread=False)
+ui_conn.row_factory = sqlite3.Row
+ui_conn.execute("PRAGMA foreign_keys=ON")
 
 countries = [
     str(row[0])
-    for row in conn.execute(
+    for row in ui_conn.execute(
         "SELECT DISTINCT country FROM product_listings ORDER BY country"
     ).fetchall()
 ]
@@ -165,7 +173,7 @@ default_country = "GB" if "GB" in countries else (countries[0] if countries else
 
 state: dict[str, object] = {
     "country": default_country,
-    "session": SalesSession(conn, model, default_country),
+    "session": SalesSession(ui_conn, model, default_country),
 }
 
 
@@ -179,7 +187,7 @@ def respond(
     history = list(history or [])
     if country != state["country"]:
         state["country"] = country
-        state["session"] = SalesSession(conn, model, country)
+        state["session"] = SalesSession(ui_conn, model, country)
     active = state["session"]
     if not message.strip():
         return "", history, None
@@ -202,13 +210,13 @@ def respond(
 
 def change_country(country: str) -> tuple[list[dict[str, str]], object]:
     state["country"] = country
-    state["session"] = SalesSession(conn, model, country)
+    state["session"] = SalesSession(ui_conn, model, country)
     return [], None
 
 
 with gr.Blocks(title="Avero sales spike") as demo:
     gr.Markdown("# Avero sales spike\nAsk for a product; the JSON panel shows the last turn.")
-    chatbot = gr.Chatbot(type="messages", label="Conversation")
+    chatbot = gr.Chatbot(label="Conversation")
     message_box = gr.Textbox(
         label="Your message",
         placeholder="e.g. a desk lamp under \u00a330",

@@ -4,9 +4,20 @@
 
 Project blueprint
 
-Version 1.0
+Version 1.1
 
 English-first
+
+## **Revision 1.1: what changed and why**
+
+Findings from the first live pipeline test (Colab sales spike) and the vague-query evaluation changed the plan:
+
+1. **The conversational Administrative agent is removed.** Chat-driven data editing adds risk and effort without helping the customer-facing goal. Catalogue changes now go through the validated, idempotent import pipeline (FR-05), and relationship approval is done with a script or reviewed file.
+2. **The customer sales flow is redesigned.** In testing, the LLM set a price bound in the wrong direction, recommended unsuitable products for vague requests, and invented reasons. The LLM now only interprets the request and selects among retrieved candidates; Python parses prices and renders every customer-visible fact (FR-03).
+3. **Embeddings are justified.** Keyword search scored a 0.40 hit rate on the vague-query set, below the 0.70 threshold, so P4B moves ahead.
+4. **The real catalogue is an Excel file, smaller than the IKEA CSV.** IKEA remains a prototype dataset only (Part II).
+5. **Status:** P0 to P3 are done, P4A and P4D are done in their first form, and the Colab sales spike (P4S) is under manual test.
+6. **Tooling decisions recorded** in Part V, section 5.
 
 **My understanding:** We have already defined the destination. Now we need to define the engineering journey: what gets built, in what order, what depends on what, how we know each component works, and what we deliberately postpone.
 
@@ -25,7 +36,7 @@ There is one important change to our starting point: **the IKEA CSV will be our 
 
 ## 1. Product vision
 
-Build a modular AI-powered business platform that provides customer assistance, product discovery, review collection, business administration and analytical capabilities.
+Build a modular AI-powered business platform that provides customer assistance, product discovery, review collection and analytical capabilities.
 
 The system must use lightweight language models for language understanding and communication, while deterministic Python modules handle business operations, data validation, calculations and recommendation ranking.
 
@@ -37,7 +48,7 @@ The architecture must support multiple specialised agent identities without requ
 2. Collect and structure customer feedback.
 3. Verify purchases using order IDs or receipts.
 4. Maintain separate product catalogues for multiple shops.
-5. Provide an administrative assistant for controlled business data management.
+5. Maintain catalogue data through a validated, repeatable import pipeline with an audit trail (no conversational administrative agent in the initial scope).
 6. Provide Python-powered business analytics and optimisation.
 7. Build a product relationship graph using semantic, behavioural and curated information.
 8. Maintain a small, readable, extensible codebase.
@@ -77,7 +88,7 @@ The system shall:
 - Generate candidate product relationships.
 - Store typed product relationships.
 - Distinguish verified and inferred attributes.
-- Allow human approval of proposed relationships.
+- Allow human approval of proposed relationships through a command-line script or reviewed file.
 
 ### FR-03: Sales agent
 
@@ -89,6 +100,10 @@ The Sales agent shall:
 - Apply availability and pricing constraints.
 - Rank recommendations.
 - Explain recommendations using verified product information.
+- Parse price phrases ("under", "below", "over", "at least", with currency symbols) deterministically in Python. The LLM never decides whether a price is a minimum or a maximum.
+- Translate vague needs (for example "keep my kids' toys tidy") into product-type search terms (for example "toy storage box") before retrieval.
+- Render each product's name, type, price, currency and URL in code from database fields. The LLM selects among the retrieved candidates by number and writes at most a short reason based on the product description.
+- Allow the LLM to select no candidate. When nothing fits, return a fixed no-match reply and never present an unsuitable product.
 - Ask permission before presenting promotional offers.
 
 ### FR-04: Review agent
@@ -102,16 +117,17 @@ The Review agent shall:
 - Produce validated structured records.
 - Save reviews automatically after successful validation.
 
-### FR-05: Administrative agent
+### FR-05: Catalogue maintenance
 
-The Administrative agent shall:
+This replaces the former Administrative agent. Catalogue changes are made outside the chat interface.
 
-- Search and inspect business data.
-- Propose catalogue modifications.
-- Propose price, stock and offer changes.
-- Create product relationships.
-- Request explicit confirmation before every modification.
-- Maintain an audit trail.
+The system shall:
+
+- Update the catalogue by re-importing a source file through the validated pipeline (CSV or Excel, via a source mapper).
+- Insert new rows, update changed rows and leave unchanged rows alone, without duplicates.
+- Record every import run and every rejected row.
+- Rebuild the search index after each import.
+- Support human approval of proposed product relationships through a script or reviewed file.
 
 ### FR-06: Business analyst
 
@@ -147,6 +163,8 @@ The system shall:
 - Measure product retrieval quality.
 - Measure structured extraction accuracy.
 - Test recommendation constraints.
+- Maintain a vague-query set and a documented decision rule for when embeddings are required.
+- Verify that every price and URL shown to a customer matches the database.
 - Test database operations.
 - Detect regressions after model or prompt changes.
 
@@ -171,7 +189,7 @@ Core entities:
 - Offers
 - Sales transactions
 - Agent activity
-- Administrative audit records
+- Import runs and rejected rows (change audit trail)
 
 SQLite shall be used initially, with PostgreSQL as the intended production database.
 
@@ -183,8 +201,9 @@ Logical agents:
 
 1. Sales
 2. Review
-3. Administration
-4. Business Analyst
+3. Business Analyst
+
+There is no conversational administrative agent. Catalogue maintenance is covered by FR-05.
 
 Agents shall have separate instructions, permitted tools, output schemas and evaluation cases.
 
@@ -204,7 +223,9 @@ Recommendation shall use a hybrid approach:
 
 The LLM shall interpret customer intent and explain recommendations. Python shall enforce business constraints and calculate ranking scores.
 
-## 8. Administrative analytics architecture
+The LLM does not write customer-visible facts. Python renders product names, prices, currencies and links from database fields. The LLM may select among retrieved candidates and give a short reason, and it may decide that none fit.
+
+## 8. Analytics architecture
 
 The initial Analyst shall use predefined Python functions and controlled dataset access.
 
@@ -224,7 +245,9 @@ Analytical outputs must include:
 - Clear separation between business logic and LLM integration.
 - Typed and validated data interfaces.
 - No unrestricted database access for agents.
-- Explicit confirmation for administrative writes.
+- Catalogue changes only through the validated import pipeline, with every run recorded.
+- Customer-visible facts (price, availability, links) are produced by code from database fields, never generated by the model.
+- Price constraints are parsed deterministically, not by the model.
 - Original customer data must be preserved.
 - Model outputs must not be treated as verified facts.
 - Embeddings must be reproducible and versioned.
@@ -239,12 +262,11 @@ The first integrated prototype is considered successful when:
 2. Products can be searched by keyword and semantic meaning.
 3. Missing descriptions do not break ingestion.
 4. Product relationships can be suggested and approved.
-5. The Sales agent returns relevant, constraint-compliant recommendations.
+5. The Sales agent returns relevant, constraint-compliant recommendations, every price and link matches the database, and it can answer that nothing fits.
 6. The Review agent produces valid structured review records.
-7. The Admin agent proposes changes and waits for confirmation.
-8. The Analyst executes predefined Python analyses and explains the results.
-9. Agents use shared data without exposing unauthorised operations.
-10. Automated tests verify the principal workflows.
+7. The Analyst executes predefined Python analyses and explains the results.
+8. Agents use shared data without exposing unauthorised operations.
+9. Automated tests verify the principal workflows.
 
 ## 11. Explicitly deferred
 
@@ -257,6 +279,8 @@ The initial project will not require:
 - Neo4j or a dedicated graph database.
 - Multilingual inference.
 - Unrestricted generated-code execution.
+- A conversational administrative agent (catalogue editing through chat).
+- PostgreSQL before deployment (P9), and a visual workflow builder such as Langflow.
 - Predictive discount optimisation without adequate sales data.
 - Production-scale WhatsApp deployment before the local workflows are tested.
 
@@ -267,6 +291,14 @@ A small, maintainable system that can understand customer requests, retrieve ver
 The LLM should remain an interchangeable intelligence component rather than becoming the foundation of the business logic.
 
 # **Part II. Initial dataset specification**
+
+The IKEA CSV is a prototype dataset only. The real catalogue is an Excel file that is much smaller and has different columns. Supporting it should require only:
+
+- a new source mapper (the importer already takes a `SourceMapper`),
+- an Excel reader alongside the CSV reader (`.xlsx` through pandas),
+- optional extra fields in the flexible `attributes` data, such as stock, if the real catalogue has them.
+
+The database tables and search code should not need to change. With a much smaller catalogue, keyword search plus filters may cover most queries, and embedding it is cheap.
 
 The P1 inspection identified 18 IKEA source columns. Preserve all 18 in each
 listing's raw source row, then map them into the canonical schema.
@@ -355,7 +387,34 @@ I have divided the project into seven milestones, but the graph includes the act
 
 ## **1. Overall dependency graph**
 
-\#chatgpt-mermaid-\_r_1t9\_{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;fill:rgb(237, 237, 237);}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#chatgpt-mermaid-\_r_1t9\_ .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_1t9\_ .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_1t9\_ .error-icon{fill:rgb(48, 48, 48);}#chatgpt-mermaid-\_r_1t9\_ .error-text{fill:rgb(237, 237, 237);stroke:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ .edge-thickness-normal{stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ .edge-thickness-thick{stroke-width:3.5px;}#chatgpt-mermaid-\_r_1t9\_ .edge-pattern-solid{stroke-dasharray:0;}#chatgpt-mermaid-\_r_1t9\_ .edge-thickness-invisible{stroke-width:0;fill:none;}#chatgpt-mermaid-\_r_1t9\_ .edge-pattern-dashed{stroke-dasharray:3;}#chatgpt-mermaid-\_r_1t9\_ .edge-pattern-dotted{stroke-dasharray:2;}#chatgpt-mermaid-\_r_1t9\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1t9\_ .marker.cross{stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1t9\_ svg{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;}#chatgpt-mermaid-\_r_1t9\_ p{margin:0;}#chatgpt-mermaid-\_r_1t9\_ .label{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ .cluster-label text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ .cluster-label span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ .cluster-label span p{background-color:transparent;}#chatgpt-mermaid-\_r_1t9\_ .label text,#chatgpt-mermaid-\_r_1t9\_ span{fill:rgb(237, 237, 237);color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ .node rect,#chatgpt-mermaid-\_r_1t9\_ .node circle,#chatgpt-mermaid-\_r_1t9\_ .node ellipse,#chatgpt-mermaid-\_r_1t9\_ .node polygon,#chatgpt-mermaid-\_r_1t9\_ .node path{fill:rgb(9, 23, 44);stroke:rgb(31, 78, 148);stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ .rough-node .label text,#chatgpt-mermaid-\_r_1t9\_ .node .label text,#chatgpt-mermaid-\_r_1t9\_ .image-shape .label,#chatgpt-mermaid-\_r_1t9\_ .icon-shape .label{text-anchor:middle;}#chatgpt-mermaid-\_r_1t9\_ .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ .rough-node .label,#chatgpt-mermaid-\_r_1t9\_ .node .label,#chatgpt-mermaid-\_r_1t9\_ .image-shape .label,#chatgpt-mermaid-\_r_1t9\_ .icon-shape .label{text-align:center;}#chatgpt-mermaid-\_r_1t9\_ .node.clickable{cursor:pointer;}#chatgpt-mermaid-\_r_1t9\_ .root .anchor path{fill:rgb(175, 175, 175)!important;stroke-width:0;stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1t9\_ .arrowheadPath{fill:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1t9\_ .edgePath .path{stroke:rgb(175, 175, 175);stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ .flowchart-link{stroke:rgb(175, 175, 175);fill:none;}#chatgpt-mermaid-\_r_1t9\_ .edgeLabel{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_1t9\_ .edgeLabel p{background-color:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_1t9\_ .edgeLabel rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_1t9\_ .labelBkg{background-color:rgba(0, 0, 0, 0.5);}#chatgpt-mermaid-\_r_1t9\_ .cluster rect{fill:rgb(48, 48, 48);stroke:rgba(255, 255, 255, 0.15);stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ .cluster text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ .cluster span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:12px;background:rgb(48, 48, 48);border:1px solid rgba(255, 255, 255, 0.15);border-radius:2px;pointer-events:none;z-index:100;}#chatgpt-mermaid-\_r_1t9\_ .flowchartTitleText{text-anchor:middle;font-size:18px;fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1t9\_ rect.text{fill:none;stroke-width:0;}#chatgpt-mermaid-\_r_1t9\_ .icon-shape,#chatgpt-mermaid-\_r_1t9\_ .image-shape{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_1t9\_ .icon-shape p,#chatgpt-mermaid-\_r_1t9\_ .image-shape p{background-color:rgb(0, 0, 0);padding:2px;}#chatgpt-mermaid-\_r_1t9\_ .icon-shape .label rect,#chatgpt-mermaid-\_r_1t9\_ .image-shape .label rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_1t9\_ .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#chatgpt-mermaid-\_r_1t9\_ .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#chatgpt-mermaid-\_r_1t9\_ .node .neo-node{stroke:rgb(31, 78, 148);}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].node rect,#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].cluster rect,#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].node polygon{stroke:url(#chatgpt-mermaid-\_r_1t9\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].swimlane.cluster rect{filter:none;}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].node path{stroke:url(#chatgpt-mermaid-\_r_1t9\_-gradient);stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].node .neo-line path{stroke:rgb(31, 78, 148);filter:none;}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].node circle{stroke:url(#chatgpt-mermaid-\_r_1t9\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].node circle .state-start{fill:#000000;}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].icon-shape .icon{fill:url(#chatgpt-mermaid-\_r_1t9\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1t9\_ [data-look="neo"].icon-shape .icon-neo path{stroke:url(#chatgpt-mermaid-\_r_1t9\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1t9\_ .node text{font-size:14px;font-weight:600;letter-spacing:normal;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_1t9\_ .edgeLabels text{font-size:13px;font-weight:600;letter-spacing:-0.08px;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_1t9\_ .node tspan[font-weight="normal"],#chatgpt-mermaid-\_r_1t9\_ .edgeLabels tspan[font-weight="normal"]{font-weight:600;}#chatgpt-mermaid-\_r_1t9\_ .edgeLabel .label rect{opacity:1;rx:13px;ry:13px;fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ .node rect,#chatgpt-mermaid-\_r_1t9\_ .node circle,#chatgpt-mermaid-\_r_1t9\_ .node ellipse,#chatgpt-mermaid-\_r_1t9\_ .node polygon,#chatgpt-mermaid-\_r_1t9\_ .node path{fill:rgb(0, 40, 77);stroke:rgba(255, 255, 255, 0.1);stroke-width:1px;}#chatgpt-mermaid-\_r_1t9\_ .node rect{rx:16px;ry:16px;}#chatgpt-mermaid-\_r_1t9\_ .mermaid-decision .label-container{fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-dasharray:2,2;}#chatgpt-mermaid-\_r_1t9\_ .edgePaths .flowchart-link{stroke:rgb(175, 175, 175);stroke-width:1px;stroke-linecap:round;stroke-linejoin:round;}#chatgpt-mermaid-\_r_1t9\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1t9\_ :root{--mermaid-font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";}P0: Project setup andenvironmentP1: CSV inspection and dataprofilingP2: Canonical product schemaP3: Database and ingestionpipelineP4A: Product searchP4B: Embedding pipelineP4C: Agent infrastructureP4D: Evaluation frameworkP5A: Hybrid retrievalP5B: Product relationshipsP5C: Recommendation engineP6A: Sales agentP6B: Review agentP6C: Admin agentP6D: Analyst agentP7: Integration and evaluationP8: API and chat integrationP9: Deployment and loadtestingFuture: Real shop cataloguesFuture: Orders and transactiondataFuture: BehaviouralrecommendationsFuture: Sales forecasting anddiscount optimisation
+```mermaid
+flowchart TD
+  P0["P0 Setup (done)"] --> P1["P1 Profiling (done)"] --> P2["P2 Schema (done)"] --> P3["P3 Database and ingestion (done)"]
+  P3 --> P4A["P4A Keyword search (done)"]
+  P3 --> P4D["P4D Evaluation (first set done)"]
+  P3 --> P4S["P4S Sales spike (manual test)"]
+  P3 --> P4B["P4B Embeddings"]
+  P3 --> P4C["P4C Model and agent infrastructure"]
+  P3 --> P5B["P5B Product relationships"]
+  P4A --> P5A["P5A Hybrid retrieval"]
+  P4B --> P5A
+  P4D --> P5A
+  P5A --> P5C["P5C Recommendation engine"]
+  P5B --> P5C
+  P4S --> P6A["P6A Sales agent"]
+  P4C --> P6A
+  P5C --> P6A
+  P4C --> P6B["P6B Review agent"]
+  P4C --> P6D["P6D Analyst agent"]
+  P6A --> P7["P7 Integration and evaluation"]
+  P6B --> P7
+  P6D --> P7
+  P7 --> P8["P8 API and chat integration"] --> P9["P9 Deployment and load testing"]
+  P9 -.-> F1["Future: real shop catalogue"]
+  P9 -.-> F2["Future: orders and transactions"]
+  F2 -.-> F3["Future: behavioural recommendations"]
+  F2 -.-> F4["Future: forecasting and discounts"]
+```
 
 The important feature is that agent development, embeddings and search can progress independently once the database contract is established.
 
@@ -432,7 +491,7 @@ Deliverables:
 
 **Exit condition:** Valid and invalid records can be distinguished reliably.
 
-**P3. Database and ingestion**
+**P3. Database and ingestion** (Done)
 
 **Objective:** Create the central data foundation.
 
@@ -458,13 +517,15 @@ Deliverables:
 
 These can be developed in parallel after P3.
 
-**P4A. Search:** Keyword search, category filtering and structured queries.
+**P4A. Search:** Keyword search, category filtering and structured queries. (Done: FTS5 keyword search with structured filters.)
 
-**P4B. Embeddings:** Select a small embedding model, generate product representations, store vectors and implement similarity search.
+**P4B. Embeddings:** Select a small embedding model, generate product representations, store vectors and implement similarity search. Justified by the vague-query baseline (0.40 hit rate against a 0.70 threshold). Run the benchmark on Colab.
 
-**P4C. Agent infrastructure:** Model serving, agent identities, prompt configuration, tool schemas and task routing.
+**P4C. Agent infrastructure:** Model interface (`core/model.py`) with an Ollama backend and a stub for tests, with hosted or other backends swappable; agent identities, prompt configuration, tool schemas and task routing.
 
-**P4D. Evaluation:** Build test questions, expected products, expected extraction outputs and validation metrics.
+**P4D. Evaluation:** Build test questions, expected products, expected extraction outputs and validation metrics. (Initial sets done: 35 retrieval cases and 10 vague cases.)
+
+**P4S. Sales spike (Colab):** A small end-to-end sales chat (intent, search, grounded answer, Gradio UI) to test whether the LLM part works before building more. Status: built; manual test (M1) in progress. First findings: price direction errors, unsuitable products for vague requests and invented reasons, which led to the FR-03 redesign (deterministic price parsing, product-noun query rewriting, select-and-render answers).
 
 **Exit condition:** Each module can be tested independently.
 
@@ -476,7 +537,7 @@ Tasks:
 - Generate candidate product relationships.
 - Implement relationship types.
 - Store relationship evidence and provenance.
-- Implement human approval.
+- Implement human approval through a script or reviewed file.
 - Develop recommendation ranking.
 - Enforce budget and availability constraints.
 
@@ -490,11 +551,9 @@ Deliverables:
 
 **P6. Specialist agents**
 
-**Sales:** Intent extraction, retrieval, recommendation and response generation.
+**Sales:** Intent extraction with deterministic price parsing, retrieval, candidate selection by the LLM, and code-rendered responses (see FR-03).
 
 **Review:** Order verification interface, review extraction and structured storage.
-
-**Admin:** Data inspection, change proposals and explicit confirmation.
 
 **Analyst:** Predefined Python analysis tools and natural-language explanations.
 
@@ -511,7 +570,7 @@ Tasks:
 - Test invalid operations.
 - Test retrieval and recommendation quality.
 - Measure inference latency.
-- Verify administrative confirmation.
+- Verify that every price and link shown to a customer matches the database.
 
 **Exit condition:** Core workflows pass the agreed acceptance tests.
 
@@ -569,7 +628,6 @@ business_assistant/
 │   ├── router.py
 │   ├── sales.py
 │   ├── reviews.py
-│   ├── admin.py
 │   └── analyst.py
 │
 ├── intelligence/
@@ -602,11 +660,11 @@ We create files when their corresponding DAG tasks begin.
 
 ## **Part V. Technical decisions that will influence the journey**
 
-There are four things I particularly want to get right.
+There are five things I particularly want to get right.
 
 ### **1. Don't over-engineer the embedding layer**
 
-Initially, we only have 60 real products, and the IKEA dataset will be our experimentation dataset.
+The IKEA dataset is our experimentation dataset, and the real catalogue is much smaller. Keyword search scored 0.40 on the vague-query set (threshold 0.70), so embeddings are justified. Re-check this on the real catalogue.
 
 We should benchmark a few small embedding models and choose based on retrieval quality, memory consumption and speed.
 
@@ -623,7 +681,7 @@ Every relationship should record where it came from:
 | Semantic    | Similar product descriptions   |
 | Behavioural | Frequently purchased together  |
 | Taxonomic   | Same product category          |
-| Curated     | Approved by administrator      |
+| Curated     | Approved by a human reviewer   |
 | Contextual  | Suitable for the same occasion |
 
 This will let us distinguish an actual purchasing pattern from a model-generated suggestion.
@@ -650,6 +708,15 @@ We'll maintain a small test collection from the beginning:
 
 This becomes our regression test suite.
 
+### **5. Use existing tools for commodity parts, build what carries our requirements**
+
+- Model serving: Ollama behind our own model interface, so local, Colab and hosted models are interchangeable.
+- Embeddings and vector search: `sentence-transformers` and FAISS.
+- Spike interface: Gradio.
+- Database: SQLite now, PostgreSQL at deployment (P9). The search module (FTS5) is the part that will need porting.
+- Not used: Langflow or similar visual workflow builders. Our business rules, constraints and tests live in code.
+- Built by us: business rules, price parsing, ranking, answer rendering, permissions and evaluation.
+
 # **Part VI. Execution strategy and milestones**
 
 Here is how I would organise the actual development effort.
@@ -662,7 +729,7 @@ Here is how I would organise the actual development effort.
 | M4        | Relationship engine             | Product graph generated and inspected      |
 | M5        | Agent infrastructure            | Multiple identities operational            |
 | M6        | Sales + Review agents           | Customer workflows work                    |
-| M7        | Admin + Analyst agents          | Controlled operations and Python analytics |
+| M7        | Analyst agent                   | Python analytics                           |
 | M8        | Integration + testing           | End-to-end prototype                       |
 | M9        | Communication + deployment      | Usable application                         |
 
@@ -675,28 +742,25 @@ These milestones are dependency-based, not rigid calendar deadlines. Some can ov
 - A dedicated graph database.
 - Advanced forecasting.
 - Unrestricted code generation.
+- A conversational administrative agent.
 - Production deployment for 100 concurrent users.
 
 We will preserve the interfaces needed for these capabilities without paying their complexity costs today.
 
 # **Part VII. Our immediate next step**
 
-Next task: P0 + P1
+Current position: P0 to P3 are done, P4A and P4D are done in their first form, and the Colab sales spike (P4S) is built and under manual test.
 
-I want to begin with the actual IKEA CSV rather than writing the LLM integration first.
+Next tasks, in order:
 
-The first development session should produce:
+1. Finish the manual spike test (log in `evaluation/spike_manual_log.md`).
+2. Revise intent extraction: deterministic price parsing and product-noun query rewriting.
+3. Revise the answer step: the LLM selects candidates by number, and code renders the facts.
+4. Rerun the five cell-4 messages and the vague set, and add them to the evaluation set.
+5. P4B embeddings and hybrid retrieval, benchmarked on Colab.
+6. Prepare the real Excel catalogue mapper.
 
-1. A clean Python environment.
-2. A dataset inspection script.
-3. A data quality report.
-4. A category distribution report.
-5. A missing-value report.
-6. A preliminary canonical product schema.
-
-**I would not generate embeddings yet.** First we need to understand what information is actually available and how it is distributed.
-
-There is also one practical consideration: before using the IKEA dataset, check its source and licence, particularly if we later use it in a commercial application.
+Before using the IKEA dataset in a commercial application, check its source and licence.
 
 ## **How we will work together**
 

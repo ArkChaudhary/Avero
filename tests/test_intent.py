@@ -127,6 +127,40 @@ def test_previous_intent_is_passed_to_the_model() -> None:
     assert "50" in prompt_text
 
 
+def test_model_prices_ignored_and_max_only_phrase_parsed() -> None:
+    model = StubModel([json.dumps({"query": "desk lamp", "min_price": "30"})])
+
+    intent, status = extract_intent(model, "a desk lamp under \u00a330", "GB")
+
+    assert status == "ok"
+    assert intent.max_price == Decimal("30")
+    assert intent.min_price is None
+
+
+def test_follow_up_without_price_keeps_previous_bounds() -> None:
+    previous = SalesIntent(query="lamp", country="GB", max_price=Decimal("50"))
+    model = StubModel([json.dumps({"query": "lamp", "country": "GB"})])
+
+    intent, status = extract_intent(
+        model, "a cheaper one", "GB", previous=previous
+    )
+
+    assert status == "ok"
+    assert intent.max_price == Decimal("50")
+    assert intent.min_price is None
+
+
+def test_follow_up_with_price_phrase_replaces_bounds() -> None:
+    previous = SalesIntent(query="lamp", country="GB", max_price=Decimal("50"))
+    model = StubModel([json.dumps({"query": "lamp", "country": "GB"})])
+
+    intent, status = extract_intent(model, "over 100", "GB", previous=previous)
+
+    assert status == "ok"
+    assert intent.min_price == Decimal("100")
+    assert intent.max_price is None
+
+
 def test_intent_to_filters_applies_default_country() -> None:
     intent = SalesIntent(query="lamp", min_price=Decimal("10"))
 
@@ -143,3 +177,25 @@ def test_intent_to_filters_keeps_named_country() -> None:
     filters = intent_to_filters(intent, "GB")
 
     assert filters.country == "US"
+
+
+def test_system_prompt_contains_product_noun_rules_and_examples() -> None:
+    model = StubModel(['{"query": "toy storage box"}'])
+
+    intent, status = extract_intent(model, "keep my kids' toys tidy", "GB")
+
+    assert status == "ok"
+    assert intent.query == "toy storage box"
+    system_prompt = model.calls[0]["messages"][0]["content"]
+    assert "product nouns" in system_prompt
+    for example in [
+        "toy storage box",
+        "armchair",
+        "outdoor plant pot",
+        "blanket cushion",
+        "children's bed",
+        "coat rack",
+        "frying pan",
+        "desk organiser",
+    ]:
+        assert example in system_prompt

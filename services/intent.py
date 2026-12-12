@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from core.countries import COUNTRY_TO_ISO2
 from core.model import ChatModel
+from services.price_parse import parse_price_bounds
 from services.search import SearchFilters
 
 KNOWN_ISO2: frozenset[str] = frozenset(COUNTRY_TO_ISO2.values())
@@ -32,11 +33,23 @@ _SYSTEM_PROMPT = """You extract a sales intent from a customer message.
 Output only JSON matching the schema.
 
 Rules:
-- query is the product keywords only (item type and key attributes). It never contains budget words or numbers for price.
-- Prices are numbers in the market's local currency. Never invent a value. Use null when not stated.
+- query is 2 to 4 product nouns that would satisfy the customer's need, never the customer's own words.
+- Do not put prices, budgets or numbers in query.
+- Do not output price fields. Leave min_price and max_price null (code fills them).
 - country is a two-letter code, only if the customer names a country.
 - If a previous intent is supplied, update it. Keep earlier fields unless the customer changes them, and clear fields they retract.
 - The shop's default market is {default_country}; do not set country unless the customer names one.
+
+Examples:
+Customer says	query
+keep my kids' toys tidy	toy storage box
+a place to sit and read	armchair
+make my balcony nice	outdoor plant pot
+something cozy for a small bedroom	blanket cushion
+help my toddler sleep	children's bed
+somewhere to hang my coats	coat rack
+gift for someone who loves cooking	frying pan
+organise a messy desk	desk organiser
 """
 
 _FENCE_RE = re.compile(r"^```[A-Za-z0-9_-]*\s*\n?(.*?)\n?```$", re.DOTALL)
@@ -83,6 +96,27 @@ def _post_validate(intent: SalesIntent) -> SalesIntent:
     return intent.model_copy(update=updates) if updates else intent
 
 
+def _apply_price_bounds(
+    intent: SalesIntent,
+    message: str,
+    previous: SalesIntent | None,
+) -> SalesIntent:
+    """Overwrite the model's price fields with the deterministic parse.
+
+    The model's own price values are never trusted. A price phrase in the new
+    message always wins; otherwise a follow-up inherits the previous bounds.
+    """
+    min_price, max_price = parse_price_bounds(message)
+    if min_price is None and max_price is None and previous is not None:
+        min_price, max_price = previous.min_price, previous.max_price
+
+    if (min_price, max_price) == (intent.min_price, intent.max_price):
+        return intent
+    return intent.model_copy(
+        update={"min_price": min_price, "max_price": max_price}
+    )
+
+
 def extract_intent(
     model: ChatModel,
     message: str,
@@ -110,7 +144,10 @@ def extract_intent(
 
     raw = model.chat(messages, json_schema=schema, temperature=0)
     try:
-        return _post_validate(_parse_intent(raw)), "ok"
+        intent = _apply_price_bounds(
+            _post_validate(_parse_intent(raw)), message, previous
+        )
+        return intent, "ok"
     except (ValueError, ValidationError) as first_error:
         retry_messages = list(messages)
         retry_messages.append({"role": "assistant", "content": raw})
@@ -126,7 +163,10 @@ def extract_intent(
 
     raw = model.chat(retry_messages, json_schema=schema, temperature=0)
     try:
-        return _post_validate(_parse_intent(raw)), "retried"
+        intent = _apply_price_bounds(
+            _post_validate(_parse_intent(raw)), message, previous
+        )
+        return intent, "retried"
     except (ValueError, ValidationError):
         return SalesIntent(query=message.strip()[:200]), "fallback"
 
