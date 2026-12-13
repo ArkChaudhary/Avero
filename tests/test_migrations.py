@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from core.database import INIT_SQL_PATH, LATEST_VERSION, connect, init_db
+from core.database import INIT_SQL_PATH, LATEST_VERSION, SQL_DIR, connect, init_db
 
 
 def test_fts5_available() -> None:
@@ -88,6 +88,37 @@ def test_v1_db_upgrades_in_place_preserving_data(tmp_path: Path) -> None:
         }
         assert "product_canonical_listing" in tables
         assert "product_fts" in tables
+    finally:
+        conn.close()
+
+
+def test_v2_db_upgrades_to_prefix_fts_preserving_rows(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "v2.db")
+    try:
+        # Simulate a fully built v2 database.
+        conn.executescript(INIT_SQL_PATH.read_text(encoding="utf-8"))
+        conn.executescript(
+            (SQL_DIR / "002_search.sql").read_text(encoding="utf-8")
+        )
+        conn.execute(
+            "INSERT INTO product_fts(product_id, product_name, product_type, description, category) "
+            "VALUES('p1','Chair','chair','A chair','furniture seating')"
+        )
+        conn.commit()
+        conn.execute("PRAGMA user_version = 2")
+
+        init_db(conn)
+
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
+        row = conn.execute(
+            "SELECT product_id, product_name FROM product_fts"
+        ).fetchone()
+        assert row["product_id"] == "p1"
+        assert row["product_name"] == "Chair"
+        sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'product_fts'"
+        ).fetchone()[0]
+        assert "prefix='2 3 4'" in sql
     finally:
         conn.close()
 

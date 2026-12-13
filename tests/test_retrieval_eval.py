@@ -6,7 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from evaluation.retrieval_eval import keyword_search_fn, run_eval
+from evaluation.retrieval_eval import (
+    make_hybrid_search_fn,
+    keyword_search_fn,
+    run_eval,
+)
 
 
 def _write_cases(path: Path, cases: list[dict]) -> Path:
@@ -87,6 +91,50 @@ def test_run_eval_counts_constraint_violations(
 REAL_DB = Path("data/database/avero.db")
 REAL_CASES = Path("evaluation/retrieval_cases.jsonl")
 BASELINE_PATH = Path("evaluation/baseline_retrieval.json")
+
+
+def test_make_hybrid_search_fn_returns_hybrid_hits(
+    search_db: sqlite3.Connection, tmp_path: Path
+) -> None:
+    from intelligence.embeddings import HashEmbedder, build_index
+
+    embedder = HashEmbedder(dim=64)
+    index = build_index(search_db, embedder, tmp_path / "embeddings")
+    search_fn = make_hybrid_search_fn(embedder, index)
+
+    hits = search_fn(search_db, "desk", {"country": "GB"}, 10)
+
+    assert hits
+    assert all(hit.match_mode == "hybrid" for hit in hits)
+    assert all(hit.country == "GB" for hit in hits)
+
+
+def test_configured_hybrid_search_fn_uses_configured_index(
+    search_db: sqlite3.Connection, tmp_path: Path
+) -> None:
+    from evaluation import retrieval_eval
+    from intelligence.embeddings import HashEmbedder, build_index
+
+    embedder = HashEmbedder(dim=64)
+    index = build_index(search_db, embedder, tmp_path / "embeddings")
+    retrieval_eval.configure_hybrid(embedder, index)
+    try:
+        hits = retrieval_eval.hybrid_search_fn(
+            search_db, "desk", {"country": "GB"}, 10
+        )
+    finally:
+        retrieval_eval._default_hybrid_fn = None
+
+    assert hits
+    assert all(hit.match_mode == "hybrid" for hit in hits)
+
+
+def test_hybrid_search_fn_requires_configuration() -> None:
+    from evaluation import retrieval_eval
+
+    retrieval_eval._default_hybrid_fn = None
+    with pytest.raises(RuntimeError, match="configure_hybrid"):
+        retrieval_eval.hybrid_search_fn(None, "desk", {}, 10)
 
 
 @pytest.mark.slow

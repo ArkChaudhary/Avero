@@ -18,7 +18,7 @@ DRIVE_ROOT = Path("/content/drive/MyDrive/avero_spike")
 WORK_ROOT = Path("/content/avero")
 DB_RELATIVE = Path("data/database/avero.db")
 
-CODE_DIRS = ["core", "services", "evaluation", "scripts", "notebooks", "config"]
+CODE_DIRS = ["core", "services", "evaluation", "scripts", "notebooks", "config", "intelligence"]
 CODE_FILES = ["main.py", "requirements.txt", "pytest.ini"]
 
 if WORK_ROOT.exists():
@@ -45,6 +45,14 @@ try:
 except ImportError:
     subprocess.run(
         [sys.executable, "-m", "pip", "install", "-q", "pydantic-settings"],
+        check=False,
+    )
+
+try:
+    import sentence_transformers  # noqa: F401
+except ImportError:
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "-q", "sentence-transformers"],
         check=False,
     )
 
@@ -124,6 +132,12 @@ print(f"Latency: {elapsed_s:.2f}s")
 
 # %% Pipeline test: five sample messages through SalesSession.
 from core.database import connect, init_db
+from intelligence.embeddings import (
+    TEXT_TEMPLATE_VERSION,
+    EmbeddingIndex,
+    SentenceTransformerEmbedder,
+    build_index,
+)
 from services.intent import extract_intent
 from services.sales_spike import SalesSession
 from services.search_index import rebuild_search_index
@@ -137,11 +151,83 @@ canonical_count = conn.execute(
 ).fetchone()[0]
 print("product_fts rows:", fts_count)
 print("product_canonical_listing rows:", canonical_count)
-if fts_count == 0:
+if fts_count == 0 or canonical_count == 0:
     report = rebuild_search_index(conn)
     print("Rebuilt search index:", report)
 
-session = SalesSession(conn, model, country="GB")
+# Use the E2 benchmark recommendation when available; otherwise a safe default.
+EMBEDDING_RESULTS = DRIVE_ROOT / "evaluation" / "embedding_benchmark_results.json"
+DEFAULT_EMBEDDING = {
+    "model": "BAAI/bge-small-en-v1.5",
+    "query_prefix": "Represent this sentence for searching relevant passages: ",
+    "document_prefix": "",
+    "min_similarity": 0.0,
+}
+
+
+def load_embedding_config() -> dict:
+    if not EMBEDDING_RESULTS.exists():
+        print("WARNING: benchmark results missing; using default embedding config")
+        return dict(DEFAULT_EMBEDDING)
+    payload = json.loads(EMBEDDING_RESULTS.read_text(encoding="utf-8"))
+    model_name = payload.get("recommended_model")
+    entry = next(
+        (m for m in payload.get("models", []) if m.get("model_name") == model_name),
+        None,
+    )
+    if entry is None:
+        print("WARNING: recommended model missing from benchmark results; using default")
+        return dict(DEFAULT_EMBEDDING)
+    threshold = (
+        entry.get("threshold_recommendation", {}).get("recommended_min_similarity")
+        or 0.0
+    )
+    return {
+        "model": model_name,
+        "query_prefix": entry.get("query_prefix", ""),
+        "document_prefix": entry.get("document_prefix", ""),
+        "min_similarity": float(threshold),
+    }
+
+
+embedding_config = load_embedding_config()
+print("Embedding config:", json.dumps(embedding_config, indent=2))
+embedder = SentenceTransformerEmbedder(
+    embedding_config["model"],
+    query_prefix=embedding_config["query_prefix"],
+    document_prefix=embedding_config["document_prefix"],
+)
+embedding_slug = "".join(
+    ch if ch.isalnum() or ch in ("-", "_", ".") else "_"
+    for ch in embedding_config["model"]
+)
+embedding_dir = WORK_ROOT / "data" / "embeddings" / embedding_slug
+
+embedding_index = None
+if (embedding_dir / "meta.json").is_file():
+    try:
+        embedding_index = EmbeddingIndex.load(embedding_dir)
+    except ValueError as exc:
+        print("Cached index unusable; rebuilding:", exc)
+    else:
+        if (
+            embedding_index.meta.get("model") != embedding_config["model"]
+            or embedding_index.meta.get("template_version") != TEXT_TEMPLATE_VERSION
+            or embedding_index.meta.get("dim") != embedder.dim
+        ):
+            print("Cached index does not match the configured model; rebuilding")
+            embedding_index = None
+if embedding_index is None:
+    embedding_index = build_index(conn, embedder, embedding_dir)
+print(
+    "Embedding index:",
+    len(embedding_index.ids),
+    "products, dim",
+    embedding_index.vectors.shape[1],
+)
+hybrid = (embedder, embedding_index, float(embedding_config["min_similarity"]))
+
+session = SalesSession(conn, model, country="GB", hybrid=hybrid)
 SAMPLE_MESSAGES = [
     "a desk lamp under \u00a330",
     "something cozy for a small bedroom",
@@ -191,7 +277,7 @@ default_country = "GB" if "GB" in countries else (countries[0] if countries else
 
 state: dict[str, object] = {
     "country": default_country,
-    "session": SalesSession(ui_conn, model, default_country),
+    "session": SalesSession(ui_conn, model, default_country, hybrid=hybrid),
 }
 
 
@@ -205,7 +291,7 @@ def respond(
     history = list(history or [])
     if country != state["country"]:
         state["country"] = country
-        state["session"] = SalesSession(ui_conn, model, country)
+        state["session"] = SalesSession(ui_conn, model, country, hybrid=hybrid)
     active = state["session"]
     if not message.strip():
         return "", history, None
@@ -228,7 +314,7 @@ def respond(
 
 def change_country(country: str) -> tuple[list[dict[str, str]], object]:
     state["country"] = country
-    state["session"] = SalesSession(ui_conn, model, country)
+    state["session"] = SalesSession(ui_conn, model, country, hybrid=hybrid)
     return [], None
 
 

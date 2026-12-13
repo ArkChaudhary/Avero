@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import sqlite3
 from decimal import Decimal
+from pathlib import Path
 
 from core.model import StubModel
+from intelligence.embeddings import HashEmbedder, build_index
 from services.sales_answer import ASK_REPLY, NO_RESULTS_REPLY
 from services.sales_spike import SalesSession
 
@@ -175,3 +177,22 @@ def test_thanks_after_search_returns_ask_reply_and_no_extra_search(
     assert reply.intent.query is None
     # 1st turn: intent + answer = 2 calls; 2nd turn: intent only = 1 call; total 3.
     assert len(model.calls) == 3
+
+
+def test_hybrid_search_is_used_when_configured(
+    search_db: sqlite3.Connection, tmp_path: Path
+) -> None:
+    embedder = HashEmbedder(dim=64)
+    index = build_index(search_db, embedder, tmp_path / "embeddings")
+    model = StubModel(
+        [_intent(), json.dumps({"choice": [1], "reason": "A good desk."})]
+    )
+    session = SalesSession(
+        search_db, model, "GB", hybrid=(embedder, index, 0.0)
+    )
+
+    reply = session.handle("a desk for working from home")
+
+    assert reply.hits
+    assert all(hit.match_mode == "hybrid" for hit in reply.hits)
+    assert all(hit.country == "GB" for hit in reply.hits)

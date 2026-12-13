@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from core.model import ChatModel
+from intelligence.embeddings import Embedder, EmbeddingIndex
+from intelligence.retrieval import hybrid_search
 from services.intent import SalesIntent, extract_intent, intent_to_filters
 from services.sales_answer import (
     ASK_REPLY,
@@ -28,7 +30,12 @@ class SalesReply:
 
 
 class SalesSession:
-    """Stateful sales conversation; remembers only the last intent."""
+    """Stateful sales conversation; remembers only the last intent.
+
+    Pass ``hybrid=(embedder, index, min_similarity)`` to fuse keyword and
+    semantic retrieval. With the default ``hybrid=None`` the session uses
+    keyword search only.
+    """
 
     def __init__(
         self,
@@ -36,11 +43,13 @@ class SalesSession:
         model: ChatModel,
         country: str,
         top_k: int = 6,
+        hybrid: tuple[Embedder, EmbeddingIndex, float] | None = None,
     ) -> None:
         self._conn = conn
         self._model = model
         self._country = country
         self._top_k = top_k
+        self._hybrid = hybrid
         self._last_intent: SalesIntent | None = None
 
     @staticmethod
@@ -101,12 +110,25 @@ class SalesSession:
             )
 
         search_started = time.perf_counter()
-        hits = search_products(
-            self._conn,
-            intent.query,
-            filters,
-            limit=self._top_k,
-        )
+        if self._hybrid is None:
+            hits = search_products(
+                self._conn,
+                intent.query,
+                filters,
+                limit=self._top_k,
+            )
+        else:
+            embedder, index, min_similarity = self._hybrid
+            hits = hybrid_search(
+                self._conn,
+                intent.query,
+                filters,
+                self._top_k,
+                semantic_text=text,
+                embedder=embedder,
+                index=index,
+                min_similarity=min_similarity,
+            )
         search_ms = (time.perf_counter() - search_started) * 1000.0
 
         answer_started = time.perf_counter()

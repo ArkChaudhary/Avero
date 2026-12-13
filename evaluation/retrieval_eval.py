@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from intelligence.embeddings import Embedder, EmbeddingIndex
+from intelligence.retrieval import hybrid_search
 from services.search import SearchFilters, SearchHit, search_products
 
 
@@ -17,6 +19,70 @@ def keyword_search_fn(
     """Adapter matching the fixed evaluation signature."""
     filters = SearchFilters(**filters_dict)
     return search_products(conn, query, filters, limit=limit)
+
+
+def make_hybrid_search_fn(
+    embedder: Embedder,
+    index: EmbeddingIndex,
+    *,
+    min_similarity: float = 0.0,
+) -> Callable[[Any, str | None, dict[str, Any], int], list[SearchHit]]:
+    """Build an evaluation adapter that runs keyword + vector hybrid search.
+
+    Evaluation cases carry the customer-style query as their ``query`` field, so
+    the same text is used for the semantic branch.
+    """
+
+    def _search(
+        conn: Any, query: str | None, filters_dict: dict[str, Any], limit: int
+    ) -> list[SearchHit]:
+        filters = SearchFilters(**filters_dict)
+        return hybrid_search(
+            conn,
+            query,
+            filters,
+            limit,
+            semantic_text=query,
+            embedder=embedder,
+            index=index,
+            min_similarity=min_similarity,
+        )
+
+    return _search
+
+
+_default_hybrid_fn: Callable[
+    [Any, str | None, dict[str, Any], int], list[SearchHit]
+] | None = None
+
+
+def configure_hybrid(
+    embedder: Embedder,
+    index: EmbeddingIndex,
+    *,
+    min_similarity: float = 0.0,
+) -> None:
+    """Configure the module-level :func:`hybrid_search_fn` adapter."""
+    global _default_hybrid_fn
+    _default_hybrid_fn = make_hybrid_search_fn(
+        embedder, index, min_similarity=min_similarity
+    )
+
+
+def hybrid_search_fn(
+    conn: Any, query: str | None, filters_dict: dict[str, Any], limit: int
+) -> list[SearchHit]:
+    """Configured hybrid adapter with the same signature as ``keyword_search_fn``.
+
+    Call :func:`configure_hybrid` first. The factory
+    :func:`make_hybrid_search_fn` avoids global configuration when several
+    models are compared in one process.
+    """
+    if _default_hybrid_fn is None:
+        raise RuntimeError(
+            "hybrid_search_fn is not configured; call configure_hybrid(...) first"
+        )
+    return _default_hybrid_fn(conn, query, filters_dict, limit)
 
 
 def _is_relevant(hit: SearchHit, case: dict[str, Any]) -> bool:

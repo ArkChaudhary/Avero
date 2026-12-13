@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -13,6 +14,24 @@ _TOKEN_RE = re.compile(r"\w+", flags=re.UNICODE)
 _STOPWORDS = frozenset(
     {"a", "an", "the", "for", "with", "in", "of", "and", "to", "or", "on", "at", "by", "from"}
 )
+_HIT_COLUMNS = """
+    p.id AS product_id,
+    p.source_product_id,
+    l.product_name,
+    l.product_type,
+    l.main_category,
+    l.sub_category,
+    l.description_original,
+    l.country,
+    l.currency,
+    l.price,
+    l.price_num,
+    l.url,
+    l.product_rating,
+    l.product_rating_count,
+    l.online_sellable,
+"""
+_FETCH_CHUNK_SIZE = 900
 
 
 @dataclass
@@ -138,27 +157,35 @@ def _row_to_hit(row: sqlite3.Row, match_mode: str) -> SearchHit:
     )
 
 
-def search_products(
-    conn: sqlite3.Connection,
-    query: str | None,
-    filters: SearchFilters | None = None,
-    limit: int = 10,
-) -> list[SearchHit]:
-    """Search products using FTS (when query provided) plus structured filters."""
-    f = _normalize_filters(filters)
-    limit = max(0, min(int(limit), 100))
+def _dedupe_hits(hits: list[SearchHit]) -> list[SearchHit]:
+    """Drop later hits that repeat an earlier (higher-ranked) name and type."""
+    seen: set[tuple[str, str | None]] = set()
+    deduped: list[SearchHit] = []
+    for hit in hits:
+        key = (hit.product_name, hit.product_type)
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(hit)
+    return deduped
 
-    # Determine listing source: country-specific or canonical.
+
+def _listing_source(f: SearchFilters) -> tuple[str, list[Any]]:
+    """Return the listing join and its parameters for the chosen country mode."""
     if f.country is not None:
-        listing_join = "JOIN product_listings l ON l.product_id = p.id AND l.country = ?"
-        listing_params: list[Any] = [f.country]
-    else:
-        listing_join = (
-            "JOIN product_canonical_listing c ON c.product_id = p.id "
-            "JOIN product_listings l ON l.id = c.listing_id"
+        return (
+            "JOIN product_listings l ON l.product_id = p.id AND l.country = ?",
+            [f.country],
         )
-        listing_params = []
+    return (
+        "JOIN product_canonical_listing c ON c.product_id = p.id "
+        "JOIN product_listings l ON l.id = c.listing_id",
+        [],
+    )
 
+
+def _filter_clauses(f: SearchFilters) -> tuple[list[str], list[Any]]:
+    """Return the structured filter SQL clauses and their parameters."""
     where: list[str] = []
     params: list[Any] = []
 
@@ -189,60 +216,122 @@ def search_products(
             "WHERE sp.product_id = p.id AND sp.shop_id = ? AND sp.active = 1)"
         )
         params.append(f.shop_id)
+    return where, params
+
+
+def fetch_hits(
+    conn: sqlite3.Connection,
+    product_ids: Sequence[str],
+    filters: SearchFilters | None = None,
+) -> dict[str, SearchHit]:
+    """Hydrate product ids into hits with the same filters as ``search_products``.
+
+    Country-specific listings are used when ``filters.country`` is set; otherwise
+    the canonical listing is used. Ids that do not exist, or whose listing fails
+    a structured filter, are absent from the result. Large id lists are chunked
+    to stay within SQLite's bound-parameter limit.
+    """
+    f = _normalize_filters(filters)
+    ids = [str(product_id) for product_id in product_ids]
+    if not ids:
+        return {}
+
+    listing_join, listing_params = _listing_source(f)
+    where, filter_params = _filter_clauses(f)
+    result: dict[str, SearchHit] = {}
+
+    for start in range(0, len(ids), _FETCH_CHUNK_SIZE):
+        chunk = ids[start : start + _FETCH_CHUNK_SIZE]
+        placeholders = ",".join("?" for _ in chunk)
+        clauses = [f"p.id IN ({placeholders})", *where]
+        sql = f"""
+            SELECT
+                {_HIT_COLUMNS}
+                NULL AS bm25_score
+            FROM products p
+            {listing_join}
+            WHERE {" AND ".join(clauses)}
+        """
+        rows = conn.execute(
+            sql, list(listing_params) + chunk + list(filter_params)
+        ).fetchall()
+        for row in rows:
+            product_id = str(row["product_id"])
+            if product_id not in result:
+                result[product_id] = _row_to_hit(row, "filter")
+    return result
+
+
+
+def search_products(
+    conn: sqlite3.Connection,
+    query: str | None,
+    filters: SearchFilters | None = None,
+    limit: int = 10,
+) -> list[SearchHit]:
+    """Search products using FTS (when query provided) plus structured filters."""
+    f = _normalize_filters(filters)
+    limit = max(0, min(int(limit), 100))
+
+    # Determine listing source: country-specific or canonical.
+    listing_join, listing_params = _listing_source(f)
+    where, params = _filter_clauses(f)
 
     where_sql = ("WHERE " + " AND ".join(where)) if where else ""
 
     fts_queries = _build_fts_query(query) if query else None
 
-    def run_fts(fts_query: str) -> list[sqlite3.Row]:
-        sql = f"""
-            SELECT
-                p.id AS product_id,
-                p.source_product_id,
-                l.product_name,
-                l.product_type,
-                l.main_category,
-                l.sub_category,
-                l.description_original,
-                l.country,
-                l.currency,
-                l.price,
-                l.price_num,
-                l.url,
-                l.product_rating,
-                l.product_rating_count,
-                l.online_sellable,
-                bm25(product_fts, 0, 10, 8, 2, 3) AS bm25_score
-            FROM product_fts
-            JOIN products p ON p.id = product_fts.product_id
-            {listing_join}
-            {where_sql + (" AND " if where_sql else "WHERE ") + "product_fts MATCH ?"}
-            ORDER BY bm25(product_fts, 0, 10, 8, 2, 3), l.product_rating_count DESC
-            LIMIT ?
-        """
-        # params order: listing_params, where params, fts_query, limit
-        full_params: list[Any] = list(listing_params) + list(params) + [fts_query, limit]
+    def run_fts(
+        fts_query: str, candidate_limit: int | None = None
+    ) -> list[sqlite3.Row]:
+        if candidate_limit is None:
+            sql = f"""
+                SELECT
+                    {_HIT_COLUMNS}
+                    bm25(product_fts, 0, 10, 8, 2, 3) AS bm25_score
+                FROM product_fts
+                JOIN products p ON p.id = product_fts.product_id
+                {listing_join}
+                {where_sql + (" AND " if where_sql else "WHERE ") + "product_fts MATCH ?"}
+                ORDER BY bm25(product_fts, 0, 10, 8, 2, 3), l.product_rating_count DESC
+                LIMIT ?
+            """
+            full_params: list[Any] = (
+                list(listing_params) + list(params) + [fts_query, limit]
+            )
+        else:
+            # Rank a bounded candidate set first, then join and filter it.
+            sql = f"""
+                SELECT
+                    {_HIT_COLUMNS}
+                    candidates.bm25_score AS bm25_score
+                FROM (
+                    SELECT product_id,
+                           bm25(product_fts, 0, 10, 8, 2, 3) AS bm25_score
+                    FROM product_fts
+                    WHERE product_fts MATCH ?
+                    ORDER BY bm25(product_fts, 0, 10, 8, 2, 3)
+                    LIMIT ?
+                ) AS candidates
+                JOIN products p ON p.id = candidates.product_id
+                {listing_join}
+                {where_sql}
+                ORDER BY candidates.bm25_score, l.product_rating_count DESC
+                LIMIT ?
+            """
+            full_params = (
+                [fts_query, candidate_limit]
+                + list(listing_params)
+                + list(params)
+                + [limit]
+            )
         return list(conn.execute(sql, full_params).fetchall())
 
     if fts_queries is None:
         # Filter-only mode.
         sql = f"""
             SELECT
-                p.id AS product_id,
-                p.source_product_id,
-                l.product_name,
-                l.product_type,
-                l.main_category,
-                l.sub_category,
-                l.description_original,
-                l.country,
-                l.currency,
-                l.price,
-                l.price_num,
-                l.url,
-                l.product_rating,
-                l.product_rating_count,
-                l.online_sellable,
+                {_HIT_COLUMNS}
                 NULL AS bm25_score
             FROM products p
             {listing_join}
@@ -252,13 +341,15 @@ def search_products(
         """
         full_params = list(listing_params) + list(params) + [limit]
         rows = list(conn.execute(sql, full_params).fetchall())
-        return [_row_to_hit(r, "filter") for r in rows]
+        return _dedupe_hits([_row_to_hit(r, "filter") for r in rows])[:limit]
 
     # AND first
     and_query, or_query = fts_queries
     rows = run_fts(and_query)
     mode = "and"
     if not rows and or_query != and_query:
-        rows = run_fts(or_query)
+        # A broad OR can match most of the catalogue; rank a bounded set before
+        # joining listings and applying filters.
+        rows = run_fts(or_query, candidate_limit=300)
         mode = "or"
-    return [_row_to_hit(r, mode) for r in rows]
+    return _dedupe_hits([_row_to_hit(r, mode) for r in rows])[:limit]
