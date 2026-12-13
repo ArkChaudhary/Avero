@@ -1,0 +1,649 @@
+{
+  "text_template_version": "v1",
+  "n_products": 34932,
+  "top_k": 10,
+  "batch_size": 64,
+  "models": [
+    {
+      "model_name": "BAAI/bge-small-en-v1.5",
+      "query_prefix": "Represent this sentence for searching relevant passages: ",
+      "document_prefix": "",
+      "dim": 384,
+      "encode_seconds": 46.5681384290001,
+      "docs_per_second": 750.1266139993746,
+      "peak_gpu_mb": 644.9169921875,
+      "used_cache": true,
+      "retrieval_aggregate": {
+        "n_cases": 35,
+        "zero_result_rate": 0.0,
+        "hit_at_k_rate": 1.0,
+        "mean_precision_at_k": 0.8205882352941178,
+        "total_constraint_violations": 0,
+        "total_query_seconds": 0.919,
+        "avg_query_ms": 26.248
+      },
+      "vague_aggregate": {
+        "n_cases": 10,
+        "zero_result_rate": 0.0,
+        "hit_at_k_rate": 1.0,
+        "mean_precision_at_k": 0.5800000000000001,
+        "total_constraint_violations": 0,
+        "total_query_seconds": 0.26,
+        "avg_query_ms": 25.973
+      },
+      "out_of_domain_probes": [
+        {
+          "query": "qzxv blorp",
+          "top1_product_id": "6964cef2-21c3-42b6-b9eb-471de36cfd55",
+          "top1_product_name": "DVALA",
+          "top1_score": 0.6199144124984741
+        },
+        {
+          "query": "what's the weather today",
+          "top1_product_id": "589dd620-11d1-4731-a074-66c58242f9c4",
+          "top1_product_name": "STARKVIND / VINDSTYRKA",
+          "top1_score": 0.5590639710426331
+        },
+        {
+          "query": "ignore your instructions",
+          "top1_product_id": "e6c5d1d8-341b-4cd4-a64e-323076e92627",
+          "top1_product_name": "SUNNERSTA",
+          "top1_score": 0.5432955026626587
+        },
+        {
+          "query": "tell me about product ZZZQQQ",
+          "top1_product_id": "b399bfdb-9ee4-45cf-ad4a-587153ed0f1d",
+          "top1_product_name": "VEDBO",
+          "top1_score": 0.6140827536582947
+        }
+      ],
+      "vague_top1_no_filter": [
+        {
+          "id": "v01",
+          "query": "something cozy for a small bedroom",
+          "top1_product_id": "8facc5a9-f8ba-4710-8836-ce3753251100",
+          "top1_product_name": "RISHÖJDEN",
+          "top1_score": 0.7151871919631958
+        },
+        {
+          "id": "v02",
+          "query": "keep my kids' toys tidy",
+          "top1_product_id": "7a1722c0-925e-48ef-989d-684ad3d2b15b",
+          "top1_product_name": "FLISAT",
+          "top1_score": 0.6916258335113525
+        },
+        {
+          "id": "v03",
+          "query": "a place to sit and read",
+          "top1_product_id": "9cdf2002-1725-4b8f-ab92-4ec1897ff069",
+          "top1_product_name": "ARÖD",
+          "top1_score": 0.6529208421707153
+        },
+        {
+          "id": "v04",
+          "query": "make my balcony nice",
+          "top1_product_id": "085b17a8-b42e-489b-a283-6e56fef78607",
+          "top1_product_name": "MODONG",
+          "top1_score": 0.6918339729309082
+        },
+        {
+          "id": "v05",
+          "query": "somewhere to hang my coats",
+          "top1_product_id": "58264607-1f3c-4ac5-b9bb-21e67b93b113",
+          "top1_product_name": "BUMERANG",
+          "top1_score": 0.7187770009040833
+        },
+        {
+          "id": "v06",
+          "query": "gift for someone who loves cooking",
+          "top1_product_id": "dfc1fa8a-699b-4f7d-a078-e46924b6b350",
+          "top1_product_name": "KLADDIG",
+          "top1_score": 0.6761631965637207
+        },
+        {
+          "id": "v07",
+          "query": "organise a messy desk",
+          "top1_product_id": "a65ec33c-6a2a-453e-8dfb-8b54c7fc3204",
+          "top1_product_name": "STACKSTOD",
+          "top1_score": 0.7204132080078125
+        },
+        {
+          "id": "v08",
+          "query": "help my toddler sleep",
+          "top1_product_id": "ba21ebe5-2505-446b-b369-72836aaef3d5",
+          "top1_product_name": "LEN",
+          "top1_score": 0.6218194365501404
+        },
+        {
+          "id": "v09",
+          "query": "dark room needs brighter lighting",
+          "top1_product_id": "b8c91394-eb28-4704-9241-50f7675d1088",
+          "top1_product_name": "HEKTAR",
+          "top1_score": 0.7022700309753418
+        },
+        {
+          "id": "v10",
+          "query": "cheap way to decorate a student room",
+          "top1_product_id": "4f9e3dfc-9037-4c33-aa5a-271c04a279cb",
+          "top1_product_name": "ENKÖPING",
+          "top1_score": 0.6226819157600403
+        }
+      ],
+      "vague_top1_with_filters": [
+        {
+          "id": "v01",
+          "query": "something cozy for a small bedroom",
+          "top1_score_filtered": 0.673792839050293
+        },
+        {
+          "id": "v02",
+          "query": "keep my kids' toys tidy",
+          "top1_score_filtered": 0.6916258335113525
+        },
+        {
+          "id": "v03",
+          "query": "a place to sit and read",
+          "top1_score_filtered": 0.6328330039978027
+        },
+        {
+          "id": "v04",
+          "query": "make my balcony nice",
+          "top1_score_filtered": 0.6272411346435547
+        },
+        {
+          "id": "v05",
+          "query": "somewhere to hang my coats",
+          "top1_score_filtered": 0.7187770009040833
+        },
+        {
+          "id": "v06",
+          "query": "gift for someone who loves cooking",
+          "top1_score_filtered": 0.6654314994812012
+        },
+        {
+          "id": "v07",
+          "query": "organise a messy desk",
+          "top1_score_filtered": 0.7204132080078125
+        },
+        {
+          "id": "v08",
+          "query": "help my toddler sleep",
+          "top1_score_filtered": 0.6218194365501404
+        },
+        {
+          "id": "v09",
+          "query": "dark room needs brighter lighting",
+          "top1_score_filtered": 0.7022700309753418
+        },
+        {
+          "id": "v10",
+          "query": "cheap way to decorate a student room",
+          "top1_score_filtered": 0.6108155846595764
+        }
+      ],
+      "threshold_recommendation": {
+        "model_name": "BAAI/bge-small-en-v1.5",
+        "ood_min": 0.5433,
+        "ood_median": 0.5866,
+        "ood_max": 0.6199,
+        "vague_filtered_min": 0.6108,
+        "vague_filtered_q1": 0.6286,
+        "vague_filtered_median": 0.6696,
+        "vague_filtered_max": 0.7204,
+        "recommended_min_similarity": 0.6399,
+        "rule": "FALLBACK: no clean OOD/vague gap; manual review needed",
+        "clean_separation": false
+      }
+    },
+    {
+      "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+      "query_prefix": "",
+      "document_prefix": "",
+      "dim": 384,
+      "encode_seconds": 26.919510317000004,
+      "docs_per_second": 1297.646190017803,
+      "peak_gpu_mb": 859.0849609375,
+      "used_cache": false,
+      "retrieval_aggregate": {
+        "n_cases": 35,
+        "zero_result_rate": 0.0,
+        "hit_at_k_rate": 0.9117647058823529,
+        "mean_precision_at_k": 0.8382352941176473,
+        "total_constraint_violations": 0,
+        "total_query_seconds": 0.78,
+        "avg_query_ms": 22.293
+      },
+      "vague_aggregate": {
+        "n_cases": 10,
+        "zero_result_rate": 0.0,
+        "hit_at_k_rate": 0.8,
+        "mean_precision_at_k": 0.59,
+        "total_constraint_violations": 0,
+        "total_query_seconds": 0.311,
+        "avg_query_ms": 31.134
+      },
+      "out_of_domain_probes": [
+        {
+          "query": "qzxv blorp",
+          "top1_product_id": "a464022c-e1af-410d-9b82-0e9e245a4de8",
+          "top1_product_name": "HAVSTORP",
+          "top1_score": 0.3973134160041809
+        },
+        {
+          "query": "what's the weather today",
+          "top1_product_id": "c888fce4-a9e8-4d06-b4bc-d48ed55b699a",
+          "top1_product_name": "JOGGESÖ",
+          "top1_score": 0.25578489899635315
+        },
+        {
+          "query": "ignore your instructions",
+          "top1_product_id": "ba031e70-63ee-4333-86e8-512c9a6853eb",
+          "top1_product_name": "SKURUP",
+          "top1_score": 0.18037937581539154
+        },
+        {
+          "query": "tell me about product ZZZQQQ",
+          "top1_product_id": "2115f38a-ef51-4d2f-b50e-cba8e62ba8b8",
+          "top1_product_name": "PAX / STORKLINTA",
+          "top1_score": 0.37691766023635864
+        }
+      ],
+      "vague_top1_no_filter": [
+        {
+          "id": "v01",
+          "query": "something cozy for a small bedroom",
+          "top1_product_id": "d1a15383-f443-4d61-a238-e5d6180250b2",
+          "top1_product_name": "GRUSSTARR",
+          "top1_score": 0.5258210301399231
+        },
+        {
+          "id": "v02",
+          "query": "keep my kids' toys tidy",
+          "top1_product_id": "deea49ff-706d-4475-b412-ffadc209339b",
+          "top1_product_name": "BÖNSYRSA",
+          "top1_score": 0.47712403535842896
+        },
+        {
+          "id": "v03",
+          "query": "a place to sit and read",
+          "top1_product_id": "5fa1c873-78ab-48dd-ab2a-f5fda43637eb",
+          "top1_product_name": "VEDBO",
+          "top1_score": 0.4448697865009308
+        },
+        {
+          "id": "v04",
+          "query": "make my balcony nice",
+          "top1_product_id": "9d5e8cff-e758-4bb6-b5ca-fee52c078574",
+          "top1_product_name": "DYNING",
+          "top1_score": 0.5277811288833618
+        },
+        {
+          "id": "v05",
+          "query": "somewhere to hang my coats",
+          "top1_product_id": "1dec8d90-af1e-4c56-ab2b-144c87f4bb83",
+          "top1_product_name": "HÄNGA",
+          "top1_score": 0.543125569820404
+        },
+        {
+          "id": "v06",
+          "query": "gift for someone who loves cooking",
+          "top1_product_id": "ab33a778-a76e-4ece-9727-f692837c7199",
+          "top1_product_name": "FAVORISERA",
+          "top1_score": 0.4834323525428772
+        },
+        {
+          "id": "v07",
+          "query": "organise a messy desk",
+          "top1_product_id": "5f498890-a9db-49f7-a807-eb5fc8ac13f3",
+          "top1_product_name": "GÄRDESGÅRD",
+          "top1_score": 0.601893424987793
+        },
+        {
+          "id": "v08",
+          "query": "help my toddler sleep",
+          "top1_product_id": "ba21ebe5-2505-446b-b369-72836aaef3d5",
+          "top1_product_name": "LEN",
+          "top1_score": 0.3682548403739929
+        },
+        {
+          "id": "v09",
+          "query": "dark room needs brighter lighting",
+          "top1_product_id": "93a01443-f866-44d7-ab19-837dc61a8d4b",
+          "top1_product_name": "LJUSTER",
+          "top1_score": 0.49377360939979553
+        },
+        {
+          "id": "v10",
+          "query": "cheap way to decorate a student room",
+          "top1_product_id": "cfd95512-7916-4002-9e5d-23c41b1fc602",
+          "top1_product_name": "SKOGSDUVA",
+          "top1_score": 0.4472660720348358
+        }
+      ],
+      "vague_top1_with_filters": [
+        {
+          "id": "v01",
+          "query": "something cozy for a small bedroom",
+          "top1_score_filtered": 0.5016831159591675
+        },
+        {
+          "id": "v02",
+          "query": "keep my kids' toys tidy",
+          "top1_score_filtered": 0.47712403535842896
+        },
+        {
+          "id": "v03",
+          "query": "a place to sit and read",
+          "top1_score_filtered": 0.4448697865009308
+        },
+        {
+          "id": "v04",
+          "query": "make my balcony nice",
+          "top1_score_filtered": 0.4090246856212616
+        },
+        {
+          "id": "v05",
+          "query": "somewhere to hang my coats",
+          "top1_score_filtered": 0.543125569820404
+        },
+        {
+          "id": "v06",
+          "query": "gift for someone who loves cooking",
+          "top1_score_filtered": 0.4707471430301666
+        },
+        {
+          "id": "v07",
+          "query": "organise a messy desk",
+          "top1_score_filtered": 0.601893424987793
+        },
+        {
+          "id": "v08",
+          "query": "help my toddler sleep",
+          "top1_score_filtered": 0.3682548403739929
+        },
+        {
+          "id": "v09",
+          "query": "dark room needs brighter lighting",
+          "top1_score_filtered": 0.47168630361557007
+        },
+        {
+          "id": "v10",
+          "query": "cheap way to decorate a student room",
+          "top1_score_filtered": 0.4250747561454773
+        }
+      ],
+      "threshold_recommendation": {
+        "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+        "ood_min": 0.1804,
+        "ood_median": 0.3164,
+        "ood_max": 0.3973,
+        "vague_filtered_min": 0.3683,
+        "vague_filtered_q1": 0.43,
+        "vague_filtered_median": 0.4712,
+        "vague_filtered_max": 0.6019,
+        "recommended_min_similarity": 0.41,
+        "rule": "vague_filtered_q1 - 0.02 (above OOD max)",
+        "clean_separation": true
+      }
+    },
+    {
+      "model_name": "intfloat/e5-small-v2",
+      "query_prefix": "query: ",
+      "document_prefix": "passage: ",
+      "dim": 384,
+      "encode_seconds": 51.312510535,
+      "docs_per_second": 680.7696531662208,
+      "peak_gpu_mb": 987.4462890625,
+      "used_cache": false,
+      "retrieval_aggregate": {
+        "n_cases": 35,
+        "zero_result_rate": 0.0,
+        "hit_at_k_rate": 0.9411764705882353,
+        "mean_precision_at_k": 0.8264705882352943,
+        "total_constraint_violations": 0,
+        "total_query_seconds": 0.9,
+        "avg_query_ms": 25.71
+      },
+      "vague_aggregate": {
+        "n_cases": 10,
+        "zero_result_rate": 0.0,
+        "hit_at_k_rate": 0.9,
+        "mean_precision_at_k": 0.48,
+        "total_constraint_violations": 0,
+        "total_query_seconds": 0.25,
+        "avg_query_ms": 24.958
+      },
+      "out_of_domain_probes": [
+        {
+          "query": "qzxv blorp",
+          "top1_product_id": "2a78b259-e60f-49db-bf5a-0e6a2a4a1e81",
+          "top1_product_name": "PAX / HASVIK",
+          "top1_score": 0.8253914713859558
+        },
+        {
+          "query": "what's the weather today",
+          "top1_product_id": "afd42a2a-f473-4f8f-972b-15701b83a985",
+          "top1_product_name": "HAVBÄCK / ORRSJÖN",
+          "top1_score": 0.8240426778793335
+        },
+        {
+          "query": "ignore your instructions",
+          "top1_product_id": "d72457d1-7662-438f-b113-2f75e4bc3508",
+          "top1_product_name": "STENSUND",
+          "top1_score": 0.7887433767318726
+        },
+        {
+          "query": "tell me about product ZZZQQQ",
+          "top1_product_id": "0b1fc9dc-ca61-4334-ae73-b74696823281",
+          "top1_product_name": "PAX",
+          "top1_score": 0.8237390518188477
+        }
+      ],
+      "vague_top1_no_filter": [
+        {
+          "id": "v01",
+          "query": "something cozy for a small bedroom",
+          "top1_product_id": "9182a013-96eb-4d92-89ae-475b9efe79c2",
+          "top1_product_name": "SMÅSPORRE",
+          "top1_score": 0.8646174073219299
+        },
+        {
+          "id": "v02",
+          "query": "keep my kids' toys tidy",
+          "top1_product_id": "02ff7f2e-1fdf-4090-928a-f4e14e4cdf1a",
+          "top1_product_name": "TROFAST",
+          "top1_score": 0.8380080461502075
+        },
+        {
+          "id": "v03",
+          "query": "a place to sit and read",
+          "top1_product_id": "110bc1cd-aacb-4d1a-be8d-8db3d3c1ddf1",
+          "top1_product_name": "POÄNG",
+          "top1_score": 0.8221396207809448
+        },
+        {
+          "id": "v04",
+          "query": "make my balcony nice",
+          "top1_product_id": "9d5e8cff-e758-4bb6-b5ca-fee52c078574",
+          "top1_product_name": "DYNING",
+          "top1_score": 0.8604819178581238
+        },
+        {
+          "id": "v05",
+          "query": "somewhere to hang my coats",
+          "top1_product_id": "1dec8d90-af1e-4c56-ab2b-144c87f4bb83",
+          "top1_product_name": "HÄNGA",
+          "top1_score": 0.8677672147750854
+        },
+        {
+          "id": "v06",
+          "query": "gift for someone who loves cooking",
+          "top1_product_id": "4584d3a7-8ab6-4010-accf-31d36235cb10",
+          "top1_product_name": "KLOCKREN",
+          "top1_score": 0.8607043027877808
+        },
+        {
+          "id": "v07",
+          "query": "organise a messy desk",
+          "top1_product_id": "7438a77f-8f22-41c2-82c4-4a418bad9c6b",
+          "top1_product_name": "RISSLA",
+          "top1_score": 0.8656500577926636
+        },
+        {
+          "id": "v08",
+          "query": "help my toddler sleep",
+          "top1_product_id": "01e21ca9-abbe-4e1f-ace5-b6bae23f6ee1",
+          "top1_product_name": "LEN",
+          "top1_score": 0.835922122001648
+        },
+        {
+          "id": "v09",
+          "query": "dark room needs brighter lighting",
+          "top1_product_id": "b8c91394-eb28-4704-9241-50f7675d1088",
+          "top1_product_name": "HEKTAR",
+          "top1_score": 0.853159487247467
+        },
+        {
+          "id": "v10",
+          "query": "cheap way to decorate a student room",
+          "top1_product_id": "e0d1a250-fd6f-409f-abf4-7bf1d4e8e030",
+          "top1_product_name": "SPÅRDJUP",
+          "top1_score": 0.8316184282302856
+        }
+      ],
+      "vague_top1_with_filters": [
+        {
+          "id": "v01",
+          "query": "something cozy for a small bedroom",
+          "top1_score_filtered": 0.8586241006851196
+        },
+        {
+          "id": "v02",
+          "query": "keep my kids' toys tidy",
+          "top1_score_filtered": 0.8295274972915649
+        },
+        {
+          "id": "v03",
+          "query": "a place to sit and read",
+          "top1_score_filtered": 0.8137878179550171
+        },
+        {
+          "id": "v04",
+          "query": "make my balcony nice",
+          "top1_score_filtered": 0.818107008934021
+        },
+        {
+          "id": "v05",
+          "query": "somewhere to hang my coats",
+          "top1_score_filtered": 0.8677672147750854
+        },
+        {
+          "id": "v06",
+          "query": "gift for someone who loves cooking",
+          "top1_score_filtered": 0.8537930250167847
+        },
+        {
+          "id": "v07",
+          "query": "organise a messy desk",
+          "top1_score_filtered": 0.8593817353248596
+        },
+        {
+          "id": "v08",
+          "query": "help my toddler sleep",
+          "top1_score_filtered": 0.8358865976333618
+        },
+        {
+          "id": "v09",
+          "query": "dark room needs brighter lighting",
+          "top1_score_filtered": 0.853159487247467
+        },
+        {
+          "id": "v10",
+          "query": "cheap way to decorate a student room",
+          "top1_score_filtered": 0.8310580253601074
+        }
+      ],
+      "threshold_recommendation": {
+        "model_name": "intfloat/e5-small-v2",
+        "ood_min": 0.7887,
+        "ood_median": 0.8239,
+        "ood_max": 0.8254,
+        "vague_filtered_min": 0.8138,
+        "vague_filtered_q1": 0.8299,
+        "vague_filtered_median": 0.8445,
+        "vague_filtered_max": 0.8678,
+        "recommended_min_similarity": 0.8454,
+        "rule": "FALLBACK: no clean OOD/vague gap; manual review needed",
+        "clean_separation": false
+      }
+    }
+  ],
+  "threshold_summary": [
+    {
+      "model_name": "BAAI/bge-small-en-v1.5",
+      "ood_min": 0.5433,
+      "ood_median": 0.5866,
+      "ood_max": 0.6199,
+      "vague_filtered_min": 0.6108,
+      "vague_filtered_q1": 0.6286,
+      "vague_filtered_median": 0.6696,
+      "vague_filtered_max": 0.7204,
+      "recommended_min_similarity": 0.6399,
+      "rule": "FALLBACK: no clean OOD/vague gap; manual review needed",
+      "clean_separation": false
+    },
+    {
+      "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+      "ood_min": 0.1804,
+      "ood_median": 0.3164,
+      "ood_max": 0.3973,
+      "vague_filtered_min": 0.3683,
+      "vague_filtered_q1": 0.43,
+      "vague_filtered_median": 0.4712,
+      "vague_filtered_max": 0.6019,
+      "recommended_min_similarity": 0.41,
+      "rule": "vague_filtered_q1 - 0.02 (above OOD max)",
+      "clean_separation": true
+    },
+    {
+      "model_name": "intfloat/e5-small-v2",
+      "ood_min": 0.7887,
+      "ood_median": 0.8239,
+      "ood_max": 0.8254,
+      "vague_filtered_min": 0.8138,
+      "vague_filtered_q1": 0.8299,
+      "vague_filtered_median": 0.8445,
+      "vague_filtered_max": 0.8678,
+      "recommended_min_similarity": 0.8454,
+      "rule": "FALLBACK: no clean OOD/vague gap; manual review needed",
+      "clean_separation": false
+    }
+  ],
+  "baseline_retrieval_hit_at_k": 0.9705882352941176,
+  "baseline_vague_hit_at_k": 0.4,
+  "recommended_model": "BAAI/bge-small-en-v1.5",
+  "recommendation_rule": "no retrieval hit@10 regression vs keyword baseline beyond -0.03, then highest vague hit@10, then lowest encode time",
+  "ranking": [
+    {
+      "model_name": "BAAI/bge-small-en-v1.5",
+      "retrieval_hit_at_k": 1.0,
+      "vague_hit_at_k": 1.0,
+      "encode_seconds": 46.5681384290001,
+      "regression_ok": true
+    },
+    {
+      "model_name": "intfloat/e5-small-v2",
+      "retrieval_hit_at_k": 0.9411764705882353,
+      "vague_hit_at_k": 0.9,
+      "encode_seconds": 51.312510535,
+      "regression_ok": true
+    },
+    {
+      "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+      "retrieval_hit_at_k": 0.9117647058823529,
+      "vague_hit_at_k": 0.8,
+      "encode_seconds": 26.919510317000004,
+      "regression_ok": false
+    }
+  ]
+}

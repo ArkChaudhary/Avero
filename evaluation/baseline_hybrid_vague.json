@@ -1,0 +1,133 @@
+{
+  "per_case": [
+    {
+      "id": "v01",
+      "query": "something cozy for a small bedroom",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.8,
+      "constraint_violations": 0,
+      "latency_ms": 113.128
+    },
+    {
+      "id": "v02",
+      "query": "keep my kids' toys tidy",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.6,
+      "constraint_violations": 0,
+      "latency_ms": 106.139
+    },
+    {
+      "id": "v03",
+      "query": "a place to sit and read",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.9,
+      "constraint_violations": 0,
+      "latency_ms": 75.026
+    },
+    {
+      "id": "v04",
+      "query": "make my balcony nice",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 3,
+      "hit_at_k": false,
+      "precision_at_k": 0.0,
+      "constraint_violations": 0,
+      "latency_ms": 101.985
+    },
+    {
+      "id": "v05",
+      "query": "somewhere to hang my coats",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.9,
+      "constraint_violations": 0,
+      "latency_ms": 103.767
+    },
+    {
+      "id": "v06",
+      "query": "gift for someone who loves cooking",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": false,
+      "precision_at_k": 0.0,
+      "constraint_violations": 0,
+      "latency_ms": 104.897
+    },
+    {
+      "id": "v07",
+      "query": "organise a messy desk",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 109.443
+    },
+    {
+      "id": "v08",
+      "query": "help my toddler sleep",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 9,
+      "hit_at_k": false,
+      "precision_at_k": 0.0,
+      "constraint_violations": 0,
+      "latency_ms": 77.047
+    },
+    {
+      "id": "v09",
+      "query": "dark room needs brighter lighting",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.3,
+      "constraint_violations": 0,
+      "latency_ms": 128.549
+    },
+    {
+      "id": "v10",
+      "query": "cheap way to decorate a student room",
+      "filters": {
+        "country": "GB",
+        "max_price": 20
+      },
+      "hits_returned": 10,
+      "hit_at_k": false,
+      "precision_at_k": 0.0,
+      "constraint_violations": 0,
+      "latency_ms": 65.347
+    }
+  ],
+  "aggregate": {
+    "n_cases": 10,
+    "zero_result_rate": 0.0,
+    "hit_at_k_rate": 0.6,
+    "mean_precision_at_k": 0.4499999999999999,
+    "total_constraint_violations": 0,
+    "p95_latency_ms": 128.549
+  }
+}

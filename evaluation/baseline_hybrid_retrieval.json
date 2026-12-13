@@ -1,0 +1,430 @@
+{
+  "per_case": [
+    {
+      "id": "q01",
+      "query": "desk for home office",
+      "filters": {
+        "country": "GB",
+        "max_price": 300
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 327.51
+    },
+    {
+      "id": "q02",
+      "query": "bookcase",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 104.66
+    },
+    {
+      "id": "q03",
+      "query": "double bed frame",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 112.418
+    },
+    {
+      "id": "q04",
+      "query": "3 seat sofa",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 118.265
+    },
+    {
+      "id": "q05",
+      "query": "wardrobe with sliding doors",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 77.582
+    },
+    {
+      "id": "q06",
+      "query": "bedside lamp",
+      "filters": {
+        "country": "GB",
+        "max_price": 25
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 192.94
+    },
+    {
+      "id": "q07",
+      "query": "dining chair",
+      "filters": {
+        "country": "US",
+        "max_price": 100
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.9,
+      "constraint_violations": 0,
+      "latency_ms": 165.737
+    },
+    {
+      "id": "q08",
+      "query": "cushion cover",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 143.208
+    },
+    {
+      "id": "q09",
+      "query": "storage box with lid",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 134.801
+    },
+    {
+      "id": "q10",
+      "query": "kitchen trolley",
+      "filters": {
+        "country": "AU"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.7,
+      "constraint_violations": 0,
+      "latency_ms": 112.507
+    },
+    {
+      "id": "q11",
+      "query": "mirror",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 145.064
+    },
+    {
+      "id": "q12",
+      "query": "plant pot",
+      "filters": {
+        "country": "GB",
+        "max_price": 10
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 108.552
+    },
+    {
+      "id": "q13",
+      "query": "duvet cover",
+      "filters": {
+        "country": "US"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 95.882
+    },
+    {
+      "id": "q14",
+      "query": "bathroom shelf",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 127.669
+    },
+    {
+      "id": "q15",
+      "query": "office chair",
+      "filters": {
+        "country": "GB",
+        "max_price": 150
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 128.537
+    },
+    {
+      "id": "q16",
+      "query": "rug",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 140.822
+    },
+    {
+      "id": "q17",
+      "query": "blackout curtains",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 192.976
+    },
+    {
+      "id": "q18",
+      "query": "coffee table",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 140.071
+    },
+    {
+      "id": "q19",
+      "query": "wall clock",
+      "filters": {
+        "country": "IE"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 133.444
+    },
+    {
+      "id": "q20",
+      "query": "water bottle",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 81.202
+    },
+    {
+      "id": "q21",
+      "query": "baby cot",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.5,
+      "constraint_violations": 0,
+      "latency_ms": 151.109
+    },
+    {
+      "id": "q22",
+      "query": "outdoor chair",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 98.806
+    },
+    {
+      "id": "q23",
+      "query": "pendant lamp",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 94.81
+    },
+    {
+      "id": "q24",
+      "query": "desk",
+      "filters": {
+        "country": "GB",
+        "online_sellable": true
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 132.996
+    },
+    {
+      "id": "q25",
+      "query": "sofa",
+      "filters": {
+        "country": "GB",
+        "max_price": 100
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 204.464
+    },
+    {
+      "id": "q26",
+      "query": "frying pan",
+      "filters": {
+        "country": "GB",
+        "max_price": 30
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.9,
+      "constraint_violations": 0,
+      "latency_ms": 89.87
+    },
+    {
+      "id": "q27",
+      "query": "towel",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 86.629
+    },
+    {
+      "id": "q28",
+      "query": "bedside table",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 106.719
+    },
+    {
+      "id": "q29",
+      "query": "laptop stand",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.7,
+      "constraint_violations": 0,
+      "latency_ms": 68.385
+    },
+    {
+      "id": "q30",
+      "query": "candle holder",
+      "filters": {
+        "country": "GB"
+      },
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.7,
+      "constraint_violations": 0,
+      "latency_ms": 112.242
+    },
+    {
+      "id": "n01",
+      "query": "dvargdunort",
+      "filters": {},
+      "hits_returned": 1,
+      "hit_at_k": true,
+      "precision_at_k": 1.0,
+      "constraint_violations": 0,
+      "latency_ms": 45.077
+    },
+    {
+      "id": "n02",
+      "query": "BEGONIA potted plant",
+      "filters": {},
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.1,
+      "constraint_violations": 0,
+      "latency_ms": 37.781
+    },
+    {
+      "id": "n03",
+      "query": "VISKAFORS 2-seat sofa",
+      "filters": {},
+      "hits_returned": 10,
+      "hit_at_k": false,
+      "precision_at_k": 0.0,
+      "constraint_violations": 0,
+      "latency_ms": 53.477
+    },
+    {
+      "id": "n04",
+      "query": "GULKAVLE pillow",
+      "filters": {},
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.1,
+      "constraint_violations": 0,
+      "latency_ms": 30.764
+    },
+    {
+      "id": "n05",
+      "query": "lanespelare accessories stand",
+      "filters": {},
+      "hits_returned": 10,
+      "hit_at_k": true,
+      "precision_at_k": 0.1,
+      "constraint_violations": 0,
+      "latency_ms": 29.086
+    }
+  ],
+  "aggregate": {
+    "n_cases": 35,
+    "zero_result_rate": 0.0,
+    "hit_at_k_rate": 0.9705882352941176,
+    "mean_precision_at_k": 0.8441176470588236,
+    "total_constraint_violations": 0,
+    "p95_latency_ms": 192.976
+  }
+}
