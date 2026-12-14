@@ -7,11 +7,91 @@ import pytest
 from services.search import SearchFilters, search_products
 
 
+def _insert_duplicate_name_product(
+    search_db: sqlite3.Connection,
+    *,
+    product_id: str = "2999",
+    source_product_id: str = "2999",
+    product_name: str = "MICKE",
+    product_type: str = "Shelf",
+) -> None:
+    """Insert a GB listing whose name duplicates an existing product."""
+    timestamp = "2024-01-01T00:00:00Z"
+    listing_id = f"{product_id}-GB"
+    search_db.execute(
+        "INSERT INTO products"
+        "(id, source_system, source_product_id, attributes, created_at, updated_at) "
+        "VALUES (?, 'ikea', ?, '{}', ?, ?)",
+        (product_id, source_product_id, timestamp, timestamp),
+    )
+    search_db.execute(
+        """
+        INSERT INTO product_listings(
+            id, product_id, source_listing_id, country, currency,
+            price, price_num, product_name, product_type, main_category,
+            sub_category, description_original, product_rating,
+            product_rating_count, online_sellable, url, source_raw, row_hash,
+            created_at, updated_at
+        ) VALUES (
+            ?, ?, ?, 'GB', 'GBP', '10.00', 10.0, ?, ?, 'furniture', 'shelves',
+            'A duplicate desk shelf with deliberately longer text so the original ranks higher.',
+            4.0, 1, 1,
+            'https://www.ikea.com/gb/en/p/duplicate-micke-2999/', '{}', 'hash',
+            ?, ?
+        )
+        """,
+        (
+            listing_id,
+            product_id,
+            f"listing-{product_id}-GB",
+            product_name,
+            product_type,
+            timestamp,
+            timestamp,
+        ),
+    )
+    search_db.execute(
+        "INSERT INTO product_fts"
+        "(product_id, product_name, product_type, description, category) "
+        "VALUES (?, ?, ?, 'A duplicate desk shelf with deliberately longer text "
+        "so the original ranks higher.', 'furniture shelves')",
+        (product_id, product_name, product_type),
+    )
+    search_db.commit()
+
+
 def test_keyword_match_returns_expected_product(search_db: sqlite3.Connection) -> None:
     hits = search_products(search_db, "desk", SearchFilters(country="GB"))
     assert hits
     assert any(h.source_product_id == "2001" for h in hits)
     assert all(h.country == "GB" for h in hits)
+
+
+def test_search_dedupes_hits_by_product_name(
+    search_db: sqlite3.Connection,
+) -> None:
+    # Same name, different product and product_type: the old name+type key kept both.
+    _insert_duplicate_name_product(search_db)
+    types = {
+        row["product_type"]
+        for row in search_db.execute(
+            "SELECT product_type FROM product_listings "
+            "WHERE product_name = 'MICKE' AND country = 'GB'"
+        ).fetchall()
+    }
+    assert types == {"Desk", "Shelf"}
+
+    hits = search_products(search_db, "micke", SearchFilters(country="GB"))
+    names = [hit.product_name for hit in hits]
+    assert names.count("MICKE") == 1
+    assert len(names) == len(set(names))
+    # The higher-ranked original (shorter FTS document) is the one kept.
+    micke = next(hit for hit in hits if hit.product_name == "MICKE")
+    assert micke.source_product_id == "2001"
+
+    filter_hits = search_products(search_db, None, SearchFilters(country="GB"))
+    filter_names = [hit.product_name for hit in filter_hits]
+    assert len(filter_names) == len(set(filter_names))
 
 
 def test_diacritics_fold(search_db: sqlite3.Connection) -> None:

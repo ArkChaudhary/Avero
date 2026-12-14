@@ -82,6 +82,19 @@ _MIN_PHRASES = [
     "min",
 ]
 
+# Phrases that mean a strict bound (exclusive), as opposed to inclusive min/max.
+_STRICT_MAX_PHRASES = frozenset({"under", "below", "less than", "cheaper than"})
+_STRICT_MIN_PHRASES = frozenset({"over", "more than", "above"})
+
+# Currency hints for parse_price_currency. Only GBP/EUR/INR are recognized;
+# anything else (including $/dollars/usd) returns None.
+_CURRENCY_RE = re.compile(
+    r"(?P<GBP>£|\b(?:pounds?|gbp)\b)"
+    r"|(?P<EUR>€|\b(?:euros?|eur)\b)"
+    r"|(?P<INR>₹|\b(?:rupees?|inr)\b)",
+    re.IGNORECASE,
+)
+
 
 def _to_decimal(raw: str) -> Decimal | None:
     """Parse a numeric string, removing thousands separators.
@@ -126,20 +139,22 @@ def _phrase_match(phrase: str, text: str) -> list[re.Match[str]]:
 
 
 def _find_directed_bound(
-    text: str, phrases: list[str]
-) -> tuple[Decimal | None, int] | None:
+    text: str, phrases: list[str], strict_phrases: frozenset[str]
+) -> tuple[Decimal | None, int, bool] | None:
     """Find the earliest (position) phrase match that has a number after it.
 
-    Returns (value, phrase_start) or None. Value may be non-positive (caller normalizes).
+    Returns (value, phrase_start, strict) or None. Value may be non-positive
+    (caller normalizes). ``strict`` is True when the phrase is an exclusive bound.
     """
-    best: tuple[Decimal | None, int] | None = None
+    best: tuple[Decimal | None, int, bool] | None = None
     for phrase in phrases:
+        strict = phrase in strict_phrases
         for match in _phrase_match(phrase, text):
             after = text[match.end() :]
             value, num_start, _ = _extract_number(after)
             if num_start == -1:
                 continue
-            candidate = (value, match.start())
+            candidate = (value, match.start(), strict)
             if best is None or candidate[1] < best[1]:
                 best = candidate
     return best
@@ -186,8 +201,8 @@ def parse_price_bounds(message: str) -> tuple[Decimal | None, Decimal | None]:
 
     # Range patterns first so "20 to 40" / "between 20 and 40" are treated as ranges.
     range_match = _find_range(text)
-    max_match = _find_directed_bound(text, _MAX_PHRASES)
-    min_match = _find_directed_bound(text, _MIN_PHRASES)
+    max_match = _find_directed_bound(text, _MAX_PHRASES, _STRICT_MAX_PHRASES)
+    min_match = _find_directed_bound(text, _MIN_PHRASES, _STRICT_MIN_PHRASES)
 
     candidates: list[tuple[int, str]] = []
     if range_match is not None:
@@ -217,10 +232,29 @@ def parse_price_bounds(message: str) -> tuple[Decimal | None, Decimal | None]:
 
     if kind == "max":
         assert max_match is not None
-        value, _ = max_match
+        value, _, strict = max_match
+        if value is not None and strict:
+            value -= Decimal("0.01")
         return _normalize_bounds(None, value)
 
     # kind == "min"
     assert min_match is not None
-    value, _ = min_match
+    value, _, strict = min_match
+    if value is not None and strict:
+        value += Decimal("0.01")
     return _normalize_bounds(value, None)
+
+
+def parse_price_currency(message: str) -> str | None:
+    """Return the currency hinted in the message (GBP/EUR/INR) or None.
+
+    Only pounds/GBP, euros/EUR and rupees/INR are recognized. ``$``/dollars/usd
+    are deliberately unsupported and return None. Case-insensitive; matches are
+    word-bounded where relevant (so ``eur`` does not match inside another word).
+    """
+    if not message:
+        return None
+    match = _CURRENCY_RE.search(message)
+    if not match:
+        return None
+    return match.lastgroup

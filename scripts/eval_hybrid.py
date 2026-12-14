@@ -89,6 +89,9 @@ KEYWORD_BASELINES = {
     "vague_cases": PROJECT_ROOT / "evaluation" / "baseline_vague.json",
 }
 
+DEFAULT_OOD_CASES = PROJECT_ROOT / "evaluation" / "ood_cases.jsonl"
+DEFAULT_SWEEP_OUT = PROJECT_ROOT / "evaluation" / "threshold_sweep.json"
+
 
 def keyword_baseline_for(case_file: Path) -> Path | None:
     """Return the keyword baseline file paired with a case file, if known."""
@@ -126,6 +129,283 @@ def compare_to_baseline(
     }
 
 
+def _load_cases(path: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8-sig").strip().splitlines()
+        if line.strip()
+    ]
+
+
+def _name_case_ids(cases: list[dict[str, Any]]) -> list[str]:
+    return [case["id"] for case in cases if "expected_source_product_ids" in case]
+
+
+def _count_ood_vector_hits(result: dict[str, Any]) -> int:
+    """Count OOD queries that returned any hit.
+
+    OOD cases are off-topic/gibberish/injection queries where keyword search
+    should return nothing; any returned hit is treated as a vector hit for the
+    sweep guardrail.
+    """
+    return sum(1 for case in result.get("per_case", []) if case.get("hits_returned", 0) > 0)
+
+
+def _sweep_config_label(config: dict[str, Any]) -> str:
+    parts = []
+    for key in ("min_similarity", "vector_margin", "keyword_weight", "pin_exact_name"):
+        value = config.get(key)
+        if value is None:
+            parts.append(f"{key}=none")
+        elif isinstance(value, bool):
+            parts.append(f"{key}={'on' if value else 'off'}")
+        else:
+            parts.append(f"{key}={value}")
+    return ", ".join(parts)
+
+
+def evaluate_sweep_config(
+    conn: Any,
+    *,
+    embedder: Any,
+    index: Any,
+    min_similarity: float = 0.0,
+    vector_margin: float | None = None,
+    keyword_weight: float = 1.0,
+    pin_exact_name: bool = False,
+    retrieval_cases: Path,
+    vague_cases: Path,
+    ood_cases: Path,
+    keyword_retrieval_baseline: dict[str, Any],
+    k: int = 10,
+) -> dict[str, Any]:
+    """Evaluate one hybrid config against retrieval, vague and OOD cases."""
+    search_fn = make_hybrid_search_fn(
+        embedder,
+        index,
+        min_similarity=min_similarity,
+        vector_margin=vector_margin,
+        keyword_weight=keyword_weight,
+        pin_exact_name=pin_exact_name,
+    )
+    retrieval = run_eval(conn, search_fn, retrieval_cases, k=k)
+    vague = run_eval(conn, search_fn, vague_cases, k=k)
+    ood = run_eval(conn, search_fn, ood_cases, k=k)
+
+    retrieval_cases_data = _load_cases(retrieval_cases)
+    name_ids = set(_name_case_ids(retrieval_cases_data))
+    name_hits = {
+        case["id"]: bool(case.get("hit_at_k"))
+        for case in retrieval.get("per_case", [])
+        if case["id"] in name_ids
+    }
+    all_name_hit_top3 = len(name_ids) == 5 and all(name_hits.get(case_id, False) for case_id in name_ids)
+
+    baseline_hit = float(keyword_retrieval_baseline.get("aggregate", {}).get("hit_at_k_rate", 0.0))
+    retrieval_hit = float(retrieval["aggregate"].get("hit_at_k_rate", 0.0))
+    ood_vector_hits = _count_ood_vector_hits(ood)
+    total_constraint_violations = int(retrieval["aggregate"].get("total_constraint_violations", 0)) + int(
+        vague["aggregate"].get("total_constraint_violations", 0)
+    )
+
+    passes_constraints = (
+        retrieval_hit >= baseline_hit - 0.03
+        and all_name_hit_top3
+        and total_constraint_violations == 0
+        and ood_vector_hits <= 2
+    )
+
+    return {
+        "config": {
+            "min_similarity": min_similarity,
+            "vector_margin": vector_margin,
+            "keyword_weight": keyword_weight,
+            "pin_exact_name": pin_exact_name,
+        },
+        "retrieval": retrieval["aggregate"],
+        "vague": vague["aggregate"],
+        "ood": {
+            **ood["aggregate"],
+            "vector_hit_queries": ood_vector_hits,
+        },
+        "name_case_hits_top3": name_hits,
+        "all_name_cases_hit_top3": all_name_hit_top3,
+        "passes_constraints": passes_constraints,
+    }
+
+
+def select_best_sweep_config(
+    results: list[dict[str, Any]],
+    *,
+    keyword_retrieval_hit_at_10: float,
+) -> dict[str, Any] | None:
+    """Select best config by highest vague hit@10 under the sweep constraints."""
+    eligible: list[dict[str, Any]] = []
+    for result in results:
+        retrieval_hit = float(result.get("retrieval", {}).get("hit_at_k_rate", 0.0))
+        total_constraint_violations = int(
+            result.get("retrieval", {}).get("total_constraint_violations", 0)
+        ) + int(result.get("vague", {}).get("total_constraint_violations", 0))
+        ood_vector_hits = int(result.get("ood", {}).get("vector_hit_queries", 0))
+        all_name_hit = bool(result.get("all_name_cases_hit_top3", False))
+        if (
+            retrieval_hit >= keyword_retrieval_hit_at_10 - 0.03
+            and all_name_hit
+            and total_constraint_violations == 0
+            and ood_vector_hits <= 2
+        ):
+            eligible.append(result)
+
+    if not eligible:
+        return None
+
+    def sort_key(result: dict[str, Any]) -> tuple[float, float, float, str]:
+        vague_hit = float(result.get("vague", {}).get("hit_at_k_rate", 0.0))
+        retrieval_hit = float(result.get("retrieval", {}).get("hit_at_k_rate", 0.0))
+        # Prefer fewer OOD vector hits on tie, then deterministic config label.
+        ood_hits = -float(result.get("ood", {}).get("vector_hit_queries", 0))
+        label = _sweep_config_label(result.get("config", {}))
+        return (vague_hit, retrieval_hit, ood_hits, label)
+
+    # Highest vague hit@10, then retrieval hit@10, then fewer OOD hits.
+    # Label is used only as a deterministic final tiebreaker (ascending) so we
+    # negate by picking min after reversing numeric priorities via key.
+    return sorted(
+        eligible,
+        key=lambda r: (
+            -float(r.get("vague", {}).get("hit_at_k_rate", 0.0)),
+            -float(r.get("retrieval", {}).get("hit_at_k_rate", 0.0)),
+            int(r.get("ood", {}).get("vector_hit_queries", 0)),
+            _sweep_config_label(r.get("config", {})),
+        ),
+    )[0]
+
+
+def _normalize_none(value: float | None) -> float | None:
+    return None if value is None else float(value)
+
+
+def run_sweep(
+    conn: Any,
+    *,
+    embedder: Any,
+    index: Any,
+    retrieval_cases: Path,
+    vague_cases: Path,
+    ood_cases: Path,
+    keyword_retrieval_baseline: dict[str, Any],
+) -> dict[str, Any]:
+    """Run the two-stage threshold sweep and return full report."""
+    stage1_specs: list[dict[str, Any]] = []
+    for min_similarity in (None, 0.55, 0.60):
+        for vector_margin in (None, 0.05, 0.08, 0.12):
+            stage1_specs.append(
+                {
+                    "min_similarity": 0.0 if min_similarity is None else min_similarity,
+                    "vector_margin": vector_margin,
+                    "keyword_weight": 1.0,
+                    "pin_exact_name": False,
+                }
+            )
+
+    stage1_results: list[dict[str, Any]] = []
+    for spec in stage1_specs:
+        stage1_results.append(
+            evaluate_sweep_config(
+                conn,
+                embedder=embedder,
+                index=index,
+                retrieval_cases=retrieval_cases,
+                vague_cases=vague_cases,
+                ood_cases=ood_cases,
+                keyword_retrieval_baseline=keyword_retrieval_baseline,
+                **spec,
+            )
+        )
+
+    keyword_hit = float(
+        keyword_retrieval_baseline.get("aggregate", {}).get("hit_at_k_rate", 0.0)
+    )
+    stage1_best = select_best_sweep_config(
+        stage1_results, keyword_retrieval_hit_at_10=keyword_hit
+    )
+    # If nothing passes constraints, fall back to best vague hit@10 overall so
+    # stage 2 still has a deterministic base to explore.
+    if stage1_best is None:
+        stage1_best = sorted(
+            stage1_results,
+            key=lambda r: (
+                -float(r.get("vague", {}).get("hit_at_k_rate", 0.0)),
+                -float(r.get("retrieval", {}).get("hit_at_k_rate", 0.0)),
+                int(r.get("ood", {}).get("vector_hit_queries", 0)),
+                _sweep_config_label(r.get("config", {})),
+            ),
+        )[0]
+
+    base = stage1_best["config"]
+    stage2_specs: list[dict[str, Any]] = []
+    for keyword_weight in (1.0, 1.5, 2.0):
+        for pin_exact_name in (False, True):
+            stage2_specs.append(
+                {
+                    "min_similarity": float(base.get("min_similarity", 0.0)),
+                    "vector_margin": _normalize_none(base.get("vector_margin")),
+                    "keyword_weight": keyword_weight,
+                    "pin_exact_name": pin_exact_name,
+                }
+            )
+
+    stage2_results: list[dict[str, Any]] = []
+    for spec in stage2_specs:
+        stage2_results.append(
+            evaluate_sweep_config(
+                conn,
+                embedder=embedder,
+                index=index,
+                retrieval_cases=retrieval_cases,
+                vague_cases=vague_cases,
+                ood_cases=ood_cases,
+                keyword_retrieval_baseline=keyword_retrieval_baseline,
+                **spec,
+            )
+        )
+
+    selected = select_best_sweep_config(
+        stage1_results + stage2_results, keyword_retrieval_hit_at_10=keyword_hit
+    )
+    return {
+        "selection_rule": {
+            "primary": "highest vague hit@10",
+            "constraints": [
+                "retrieval hit@10 >= keyword baseline hit@10 - 0.03",
+                "all 5 name cases hit in top 3",
+                "0 constraint violations",
+                "at most 2 of 20 OOD queries return any vector hit",
+            ],
+        },
+        "keyword_retrieval_baseline_hit_at_10": keyword_hit,
+        "stage1": {
+            "grid": {
+                "min_similarity": ["none", 0.55, 0.60],
+                "vector_margin": ["none", 0.05, 0.08, 0.12],
+                "keyword_weight": 1.0,
+                "pin_exact_name": False,
+            },
+            "results": stage1_results,
+            "selected": stage1_best,
+        },
+        "stage2": {
+            "grid": {
+                "keyword_weight": [1.0, 1.5, 2.0],
+                "pin_exact_name": ["off", "on"],
+            },
+            "base_config": base,
+            "results": stage2_results,
+        },
+        "selected": selected,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default=None, help="SQLite path or URL.")
@@ -157,6 +437,23 @@ def main(argv: list[str] | None = None) -> int:
         "--rebuild",
         action="store_true",
         help="Rebuild the vector index even if a compatible one exists.",
+    )
+    parser.add_argument(
+        "--sweep",
+        action="store_true",
+        help="Run the two-stage threshold sweep and write threshold_sweep.json.",
+    )
+    parser.add_argument(
+        "--ood-cases",
+        type=Path,
+        default=DEFAULT_OOD_CASES,
+        help="OOD case JSONL used by --sweep.",
+    )
+    parser.add_argument(
+        "--sweep-out",
+        type=Path,
+        default=DEFAULT_SWEEP_OUT,
+        help="Output JSON path for --sweep.",
     )
     args = parser.parse_args(argv)
 
@@ -232,6 +529,46 @@ def main(argv: list[str] | None = None) -> int:
             f"count={len(index.ids)} min_similarity="
             f"{recommendation['min_similarity']:.4f}"
         )
+
+        if args.sweep:
+            retrieval_cases = PROJECT_ROOT / "evaluation" / "retrieval_cases.jsonl"
+            vague_cases = PROJECT_ROOT / "evaluation" / "vague_cases.jsonl"
+            keyword_baseline_path = keyword_baseline_for(retrieval_cases)
+            if keyword_baseline_path is None or not keyword_baseline_path.is_file():
+                parser.error(
+                    f"missing keyword retrieval baseline: {keyword_baseline_path}"
+                )
+            if not args.ood_cases.is_file():
+                parser.error(f"missing OOD cases file: {args.ood_cases}")
+            keyword_retrieval_baseline = json.loads(
+                keyword_baseline_path.read_text(encoding="utf-8-sig")
+            )
+            report = run_sweep(
+                conn,
+                embedder=embedder,
+                index=index,
+                retrieval_cases=retrieval_cases,
+                vague_cases=vague_cases,
+                ood_cases=args.ood_cases,
+                keyword_retrieval_baseline=keyword_retrieval_baseline,
+            )
+            args.sweep_out.parent.mkdir(parents=True, exist_ok=True)
+            args.sweep_out.write_text(
+                json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            selected = report.get("selected")
+            print(f"Sweep complete. wrote {args.sweep_out}")
+            if selected is None:
+                print("No config satisfied all sweep constraints.")
+                return 1
+            print(f"Selected config: {_sweep_config_label(selected['config'])}")
+            print(
+                "  retrieval hit@10="
+                f"{selected['retrieval']['hit_at_k_rate']:.3f} "
+                f"vague hit@10={selected['vague']['hit_at_k_rate']:.3f} "
+                f"ood vector-hit queries={selected['ood']['vector_hit_queries']}"
+            )
+            return 0
 
         search_fn = make_hybrid_search_fn(
             embedder, index, min_similarity=float(recommendation["min_similarity"])

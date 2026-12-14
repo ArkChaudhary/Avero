@@ -26,10 +26,11 @@ def test_valid_json_returns_ok() -> None:
 
     assert status == "ok"
     assert intent.query == "desk lamp"
-    assert intent.country == "GB"
-    assert intent.max_price == Decimal("30")
-    assert intent.online_sellable is True
-    assert intent.min_rating == 4.0
+    # Model-supplied flags are ignored: only code-side phrases set them.
+    assert intent.online_sellable is None
+    assert intent.min_rating is None
+    # Strict "under 30" is exclusive, so the deterministic bound is 29.99.
+    assert intent.max_price == Decimal("29.99")
     assert len(model.calls) == 1
     assert model.calls[0]["temperature"] == 0
     assert model.calls[0]["json_schema"] == SalesIntent.model_json_schema()
@@ -56,7 +57,6 @@ def test_invalid_twice_falls_back_to_raw_message() -> None:
 
     assert status == "fallback"
     assert intent.query == message.strip()
-    assert intent.country is None
     assert len(model.calls) == 2
 
 
@@ -78,13 +78,14 @@ def test_fenced_json_with_leading_text_is_parsed() -> None:
     assert intent.query == "rug"
 
 
-def test_unknown_country_becomes_none() -> None:
+def test_model_country_is_ignored() -> None:
     model = StubModel(['{"query": "sofa", "country": "ZZ"}'])
 
     intent, status = extract_intent(model, "sofa", "GB")
 
     assert status == "ok"
-    assert intent.country is None
+    assert "country" not in SalesIntent.model_fields
+    assert not hasattr(intent, "country")
 
 
 def test_negative_and_zero_prices_are_dropped() -> None:
@@ -122,7 +123,7 @@ def test_previous_intent_is_not_sent_to_the_model() -> None:
 
     assert status == "ok"
     # "actually under 30" with a non-empty fresh query is a new topic -> parsed price wins.
-    assert intent.max_price == Decimal("30")
+    assert intent.max_price == Decimal("29.99")
     prompt_text = "\n".join(m["content"] for m in model.calls[0]["messages"])
     assert "Previous intent" not in prompt_text
     assert previous.model_dump_json() not in prompt_text
@@ -134,7 +135,7 @@ def test_model_prices_ignored_and_max_only_phrase_parsed() -> None:
     intent, status = extract_intent(model, "a desk lamp under \u00a330", "GB")
 
     assert status == "ok"
-    assert intent.max_price == Decimal("30")
+    assert intent.max_price == Decimal("29.99")
     assert intent.min_price is None
 
 
@@ -162,7 +163,7 @@ def test_follow_up_with_price_phrase_replaces_bounds() -> None:
 
     assert status == "ok"
     assert intent.query == "lamp"
-    assert intent.min_price == Decimal("100")
+    assert intent.min_price == Decimal("100.01")
     assert intent.max_price is None
 
 
@@ -176,10 +177,10 @@ def test_intent_to_filters_applies_default_country() -> None:
     assert filters.max_price is None
 
 
-def test_intent_to_filters_keeps_named_country() -> None:
-    intent = SalesIntent(query="lamp", country="US")
+def test_intent_to_filters_always_uses_session_market() -> None:
+    intent = SalesIntent(query="lamp")
 
-    filters = intent_to_filters(intent, "GB")
+    filters = intent_to_filters(intent, "US")
 
     assert filters.country == "US"
 
@@ -199,13 +200,16 @@ def test_system_prompt_contains_product_noun_rules_and_examples() -> None:
         "toy storage box",
         "armchair",
         "outdoor plant pot",
-        "blanket cushion",
-        "children's bed",
         "coat rack",
-        "frying pan",
         "desk organiser",
     ]:
         assert example in system_prompt
+    # Negative examples teach the model not to invent a topic.
+    assert "a cheaper one" in system_prompt
+    assert "show me only ones I can buy online" in system_prompt
+    assert "thanks" in system_prompt
+    for removed in ["frying pan", "cozy", "toddler"]:
+        assert removed not in system_prompt
 
 
 def test_refinement_keeps_previous_query_and_inherited_price() -> None:
@@ -284,5 +288,5 @@ def test_new_message_with_own_price_phrase_uses_own_bounds_on_refinement() -> No
 
     assert status == "ok"
     assert intent.query == "lamp"
-    assert intent.max_price == Decimal("20")
+    assert intent.max_price == Decimal("19.99")
     assert intent.min_price is None

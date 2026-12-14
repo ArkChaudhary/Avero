@@ -8,8 +8,10 @@ from services.sales_answer import (
     ASK_REPLY,
     NO_RESULTS_REPLY,
     compose_answer,
+    compose_answer_with_choice,
     find_ungrounded_names,
     format_context,
+    reason_is_supported,
 )
 from services.search import SearchHit
 
@@ -34,6 +36,27 @@ def _hit(
         url="https://www.ikea.com/gb/en/p/micke-desk-2001/",
         rating=4.5,
         rating_count=200,
+        online_sellable=True,
+        score=1.0,
+        match_mode="and",
+    )
+
+
+def _bed_frame_hit() -> SearchHit:
+    return SearchHit(
+        product_id="p2",
+        source_product_id="3001",
+        product_name="GURSKEN",
+        product_type="Bed frame",
+        main_category="furniture",
+        sub_category="beds",
+        description="A pine bed frame with a slatted base.",
+        country="GB",
+        currency="GBP",
+        price=Decimal("199.00"),
+        url="https://www.ikea.com/gb/en/p/gursken-bed-frame-3001/",
+        rating=4.2,
+        rating_count=80,
         online_sellable=True,
         score=1.0,
         match_mode="and",
@@ -170,3 +193,76 @@ def test_short_uppercase_tokens_are_ignored() -> None:
     hits = [_hit(name="MICKE")]
 
     assert find_ungrounded_names("Price in GBP is 120.", hits) == []
+
+
+def test_compose_answer_with_choice_returns_text_and_chosen_hits() -> None:
+    hits = [_hit(name="MICKE"), _hit(name="BILLY")]
+    model = StubModel(
+        [json.dumps({"choice": [2, 99], "reason": "A good bookcase."})]
+    )
+
+    result = compose_answer_with_choice(model, "a bookcase", hits)
+
+    assert result.chosen == [hits[1]]
+    assert result.text.startswith("BILLY")
+
+
+def test_reason_with_colour_absent_from_product_text_is_dropped() -> None:
+    hit = _bed_frame_hit()
+    model = StubModel(
+        [json.dumps({"choice": [1], "reason": "All three are white."})]
+    )
+
+    result = compose_answer_with_choice(model, "a bed frame", [hit])
+
+    assert "All three are white." not in result.text
+    assert "GURSKEN (Bed frame)" in result.text
+    assert "199.00 GBP" in result.text
+    assert hit.url is not None and hit.url in result.text
+    assert result.chosen == [hit]
+
+
+def test_reason_with_subjective_comparative_is_dropped() -> None:
+    hit = _hit()
+    model = StubModel(
+        [
+            json.dumps(
+                {"choice": [1], "reason": "cheaper than the other options"}
+            )
+        ]
+    )
+
+    answer = compose_answer(model, "a desk", [hit])
+
+    assert "cheaper than the other options" not in answer
+    assert "MICKE (Desk)" in answer
+    assert "120.00 GBP" in answer
+
+
+def test_reason_using_only_supporting_words_is_kept() -> None:
+    hit = _hit()
+    model = StubModel(
+        [json.dumps({"choice": [1], "reason": "A desk for home office."})]
+    )
+
+    answer = compose_answer(model, "a desk", [hit])
+
+    assert "A desk for home office." in answer
+    assert "MICKE (Desk)" in answer
+
+
+def test_reason_is_supported_checks_colours_against_chosen_text() -> None:
+    hit = _bed_frame_hit()
+
+    assert reason_is_supported("A pine bed frame.", [hit]) is True
+    assert reason_is_supported("A white bed frame.", [hit]) is False
+
+
+def test_choice_prompt_mentions_accessories_and_uncertainty() -> None:
+    model = StubModel([json.dumps({"choice": [1], "reason": "A desk."})])
+
+    compose_answer(model, "a desk", [_hit()])
+
+    prompt = model.calls[0]["messages"][0]["content"].lower()
+    assert "not covers, parts, legs, accessories or spare parts" in prompt
+    assert "if unsure, choose none" in prompt

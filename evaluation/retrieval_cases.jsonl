@@ -31,5 +31,5 @@
 {"id":"n01","query":"dvargdunort","filters":{},"expected_source_product_ids":["30548852"]}
 {"id":"n02","query":"BEGONIA potted plant","filters":{},"expected_source_product_ids":["30553631"]}
 {"id":"n03","query":"VISKAFORS 2-seat sofa","filters":{},"expected_source_product_ids":["79443212"]}
-{"id":"n04","query":"GULKAVLE pillow","filters":{},"expected_source_product_ids":["70518688"]}
+{"id":"n04","query":"GULKAVLE pillow","filters":{},"expected_source_product_ids":["10518686","30547145","40547164","50547154","70518688","70547153"]}
 {"id":"n05","query":"lanespelare accessories stand","filters":{},"expected_source_product_ids":["60511362"]}

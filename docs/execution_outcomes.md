@@ -951,3 +951,93 @@ with a zero-result rate of `0.00` (see `evaluation/baseline_vague.json`).
 Decision rule: embeddings (P4B) are justified if `hit_at_k_rate` is below 0.70
 **or** the zero-result rate is above 0.20. The first condition holds, so
 embeddings are justified; the zero-result condition does not.
+
+## E0: Search speed fix
+
+Migration `003_fts_prefix.sql` (schema v2 to v3, prefix index `2 3 4`), capped OR
+fallback, and name dedupe. Measured on the real DB over 45 cases (the 35-case
+retrieval set plus the 10-case vague set): p50 35.8 ms to 12.6 ms, p95 404.6 ms
+to 42.6 ms, max 3,099.5 ms to 73.4 ms. Retrieval hit@10 stayed at 0.9706,
+retrieval precision@10 moved 0.8299 to 0.8773, vague hit@10 stayed at 0.400, and
+constraint violations stayed at 0. (Numbers are from the E0 measurement recorded
+for this change; there is no separate `evaluation/` JSON for this run.)
+
+## P4B: Embeddings and hybrid retrieval
+
+Embedding text is built from each product's canonical listing (template `v1`).
+The index uses exact NumPy vector search (no FAISS). The benchmark was run on a
+Colab T4 over 34,932 products (`evaluation/embedding_benchmark_results.json`).
+
+| Model | Retrieval hit@10 | Vague hit@10 | Retrieval p@10 | Vague p@10 | Encode time |
+|---|---:|---:|---:|---:|---:|
+| `BAAI/bge-small-en-v1.5` | 1.000 | 1.000 | 0.821 | 0.580 | 46.6 s |
+| `sentence-transformers/all-MiniLM-L6-v2` | 0.912 | 0.800 | 0.838 | 0.590 | 26.9 s |
+| `intfloat/e5-small-v2` | 0.941 | 0.900 | 0.826 | 0.480 | 51.3 s |
+
+Keyword baseline (same case sets): retrieval hit@10 0.971, precision@10 0.830
+(`evaluation/baseline_retrieval.json`); vague hit@10 0.400, precision@10 0.350
+(`evaluation/baseline_vague.json`). Chosen model: `BAAI/bge-small-en-v1.5` (no
+retrieval hit@10 regression beyond -0.03 vs the keyword baseline, then highest
+vague hit@10, then lowest encode time).
+
+Hybrid retrieval was evaluated with the benchmark-suggested
+`min_similarity=0.6399` (`evaluation/baseline_hybrid_retrieval.json`,
+`evaluation/baseline_hybrid_vague.json`): retrieval hit@10 0.971, precision@10
+0.844, p95 193.0 ms; vague hit@10 0.600, precision@10 0.450, p95 128.5 ms; 0
+constraint violations on both sets. Compared with the keyword baseline, case
+`n03` (`VISKAFORS 2-seat sofa` name query) regressed, while `q21`, `v02`, and
+`v09` gained.
+
+The 0.6399 threshold was too strict for production-like use: it came from the
+benchmark's OOD/vague probe rule (no clean separation for bge-small) and cut
+good vague matches. The threshold sweep (B5 code) is pending; `evaluation/threshold_sweep.json`
+does not exist yet, so the operating threshold has not been re-selected from a
+sweep.
+
+## P4S: Sales spike findings (manual test M1)
+
+Intent JSON was valid on 15 of 15 messages. Prices and links, rendered from the
+database, were always correct. Failures found, and the card that fixes each:
+
+| Finding | Fixed by |
+|---|---|
+| `a cheaper one` and `only ones I can buy online` lost the topic (the model invented queries by copying prompt examples) | B2 |
+| The model invented a `country` value | B2 |
+| `best rated` and `buy online` never became filters | B1, B2 |
+| `under 10 pounds` returned a £10 item, and a sofa cover was chosen for `sofa` | B1, B3 |
+| Reasons contained unsupported claims (`all white` for a pine frame, `cheaper than the other options`) | B3 |
+| `thanks` and prompt injection got the generic redirect or a product search | B2 |
+| Duplicate product names in results | B4 |
+| Currency mismatch: `£100` with the market set to Japan became 100 yen | B2 |
+| Colab search latency spikes (up to 3.2 s) | B0 warm-up, to be re-measured |
+
+## Rules added in B1 to B3
+
+- **B1 (price/flag parsing):** strict `under`/`over`/`between` parsing in code
+  (`services/price_parse.py`) with a currency-sign guard (a foreign-currency
+  amount is not treated as the market budget); deterministic message flags
+  (`services/message_parse.py`) for `online only`/`buy online`, `best/top/highest
+  rated`, smalltalk, prompt injection, and refinement-only turns.
+- **B2 (intent/session flow):** `SalesSession.handle` enforces a fixed handling
+  order (empty, flags, injection, smalltalk, refinement without a model call,
+  then model intent extraction). Refinements reuse the previous intent; the model
+  never supplies prices or the market country, and code overwrites flags/prices.
+  A currency mismatch is surfaced as a notice and does not invent a converted
+  budget.
+- **B3 (grounding/answer safety):** the answer prompt forbids covers/parts unless
+  asked, requires an empty choice when nothing fits, and limits reasons to words
+  present in the chosen products' text. `reason_is_supported` rejects numbers,
+  subjective/comparative claims, and colour/material words not grounded in the
+  chosen hit text; ungrounded reasons are dropped and prices/links are rendered
+  by code.
+
+## Known limitations
+
+- Replies are in English even when the question is not.
+- `best rated` can favour products with few reviews.
+- Vague and gift requests may still produce weak matches (and the 0.6399 hybrid
+  threshold was too strict; sweep pending).
+- Market currency must come from the shop; the UI country selector is a spike
+  convenience, not a customer-facing currency control.
+- The real catalogue (Excel) is not yet supported; the pipeline imports the IKEA
+  CSV shape.

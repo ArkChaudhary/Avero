@@ -26,6 +26,9 @@ def make_hybrid_search_fn(
     index: EmbeddingIndex,
     *,
     min_similarity: float = 0.0,
+    vector_margin: float | None = None,
+    keyword_weight: float = 1.0,
+    pin_exact_name: bool = False,
 ) -> Callable[[Any, str | None, dict[str, Any], int], list[SearchHit]]:
     """Build an evaluation adapter that runs keyword + vector hybrid search.
 
@@ -46,6 +49,9 @@ def make_hybrid_search_fn(
             embedder=embedder,
             index=index,
             min_similarity=min_similarity,
+            vector_margin=vector_margin,
+            keyword_weight=keyword_weight,
+            pin_exact_name=pin_exact_name,
         )
 
     return _search
@@ -61,11 +67,19 @@ def configure_hybrid(
     index: EmbeddingIndex,
     *,
     min_similarity: float = 0.0,
+    vector_margin: float | None = None,
+    keyword_weight: float = 1.0,
+    pin_exact_name: bool = False,
 ) -> None:
     """Configure the module-level :func:`hybrid_search_fn` adapter."""
     global _default_hybrid_fn
     _default_hybrid_fn = make_hybrid_search_fn(
-        embedder, index, min_similarity=min_similarity
+        embedder,
+        index,
+        min_similarity=min_similarity,
+        vector_margin=vector_margin,
+        keyword_weight=keyword_weight,
+        pin_exact_name=pin_exact_name,
     )
 
 

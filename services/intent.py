@@ -8,12 +8,10 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from core.countries import COUNTRY_TO_ISO2
 from core.model import ChatModel
+from services.message_parse import parse_flags
 from services.price_parse import parse_price_bounds
 from services.search import SearchFilters
-
-KNOWN_ISO2: frozenset[str] = frozenset(COUNTRY_TO_ISO2.values())
 
 
 class SalesIntent(BaseModel):
@@ -22,7 +20,6 @@ class SalesIntent(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     query: str | None = None
-    country: str | None = None
     min_price: Decimal | None = None
     max_price: Decimal | None = None
     online_sellable: bool | None = None
@@ -36,20 +33,21 @@ Rules:
 - query is 2 to 4 product nouns that would satisfy the customer's need, never the customer's own words.
 - Do not put prices, budgets or numbers in query.
 - Do not output price fields. Leave min_price and max_price null (code fills them).
-- country is a two-letter code, only if the customer names a country.
+- If the message names no product and states no need, output query: null.
+- Never copy an example query unless the message matches that need.
+- For vague or emotional requests, output 1 to 3 plain product nouns, or null.
 - Extract the intent from the current customer message only.
-- The shop's default market is {default_country}; do not set country unless the customer names one.
 
 Examples:
 Customer says	query
 keep my kids' toys tidy	toy storage box
 a place to sit and read	armchair
 make my balcony nice	outdoor plant pot
-something cozy for a small bedroom	blanket cushion
-help my toddler sleep	children's bed
 somewhere to hang my coats	coat rack
-gift for someone who loves cooking	frying pan
 organise a messy desk	desk organiser
+a cheaper one	null
+show me only ones I can buy online	null
+thanks	null
 """
 
 _FENCE_RE = re.compile(r"^```[A-Za-z0-9_-]*\s*\n?(.*?)\n?```$", re.DOTALL)
@@ -75,45 +73,26 @@ def _parse_intent(raw: str) -> SalesIntent:
 
 
 def _post_validate(intent: SalesIntent) -> SalesIntent:
-    """Apply the deterministic rules that model output cannot override."""
+    """Apply deterministic rules that model output cannot override."""
     updates: dict[str, object] = {}
-
-    if intent.country is not None:
-        code = intent.country.strip().upper()
-        updates["country"] = code if code in KNOWN_ISO2 else None
-
     for field in ("min_price", "max_price"):
         value = getattr(intent, field)
         if value is not None and value <= 0:
             updates[field] = None
-
     min_price = updates.get("min_price", intent.min_price)
     max_price = updates.get("max_price", intent.max_price)
     if min_price is not None and max_price is not None and min_price > max_price:
         updates["min_price"] = None
         updates["max_price"] = None
-
     return intent.model_copy(update=updates) if updates else intent
 
 
-_REFINEMENT_KEYWORDS = (
-    "cheaper",
-    "cheap",
-    "expensive",
-    "another",
-    "other",
-    "different",
-    "only",
-    "instead",
-    "more",
-    "less",
-    "bigger",
-    "smaller",
-)
-
-
 def merge_intent(
-    previous: SalesIntent | None, fresh: SalesIntent, message: str
+    previous: SalesIntent | None,
+    fresh: SalesIntent,
+    message: str,
+    *,
+    refinement_only: bool | None = None,
 ) -> SalesIntent:
     """Merge a stateless fresh intent with previous context using code rules.
 
@@ -123,6 +102,8 @@ def merge_intent(
     parsed_min, parsed_max = parse_price_bounds(message)
     has_price_phrase = parsed_min is not None or parsed_max is not None
     fresh_query = (fresh.query or "").strip()
+    if refinement_only is None:
+        refinement_only = parse_flags(message).refinement_only
 
     # New topic: fresh query is non-empty -> return fresh intent only.
     if fresh_query:
@@ -144,13 +125,12 @@ def merge_intent(
             }
         )
 
-    # Refinement: empty fresh query but message indicates an update to previous.
-    message_lower = message.lower()
+    # Refinement: empty fresh query and code says it's a refinement.
     is_refinement = (
         has_price_phrase
         or fresh.online_sellable is not None
         or fresh.min_rating is not None
-        or any(keyword in message_lower for keyword in _REFINEMENT_KEYWORDS)
+        or refinement_only
     )
     if is_refinement:
         if has_price_phrase:
@@ -159,7 +139,6 @@ def merge_intent(
             min_price, max_price = previous.min_price, previous.max_price
         return SalesIntent(
             query=previous.query,
-            country=fresh.country if fresh.country is not None else previous.country,
             min_price=min_price,
             max_price=max_price,
             online_sellable=(
@@ -172,7 +151,7 @@ def merge_intent(
             ),
         )
 
-    # Otherwise (e.g. "thanks, that's all"): return fresh intent, nothing inherited.
+    # Otherwise: not a refinement and not a new query -> empty intent.
     return fresh.model_copy(
         update={
             "query": fresh_query or None,
@@ -180,6 +159,22 @@ def merge_intent(
             "max_price": parsed_max,
         }
     )
+
+
+def _apply_code_flags(intent: SalesIntent, message: str) -> SalesIntent:
+    """Overwrite model-supplied flags and prices with deterministic values."""
+    flags = parse_flags(message)
+    parsed_min, parsed_max = parse_price_bounds(message)
+    updates: dict[str, object] = {
+        "online_sellable": flags.online_only,
+        "min_rating": flags.min_rating,
+    }
+    # A price phrase always wins. With no phrase, keep what merge_intent decided
+    # (which may be the previous bounds on a refinement).
+    if parsed_min is not None or parsed_max is not None:
+        updates["min_price"] = parsed_min
+        updates["max_price"] = parsed_max
+    return intent.model_copy(update=updates)
 
 
 def extract_intent(
@@ -192,6 +187,7 @@ def extract_intent(
 
     The returned status is ``"ok"``, ``"retried"`` or ``"fallback"``.
     """
+    flags = parse_flags(message)
     messages: list[dict[str, str]] = [
         {
             "role": "system",
@@ -204,8 +200,13 @@ def extract_intent(
 
     raw = model.chat(messages, json_schema=schema, temperature=0)
     try:
-        intent = merge_intent(previous, _post_validate(_parse_intent(raw)), message)
-        return intent, "ok"
+        intent = merge_intent(
+            previous,
+            _post_validate(_parse_intent(raw)),
+            message,
+            refinement_only=flags.refinement_only,
+        )
+        return _apply_code_flags(intent, message), "ok"
     except (ValueError, ValidationError) as first_error:
         retry_messages = list(messages)
         retry_messages.append({"role": "assistant", "content": raw})
@@ -221,16 +222,21 @@ def extract_intent(
 
     raw = model.chat(retry_messages, json_schema=schema, temperature=0)
     try:
-        intent = merge_intent(previous, _post_validate(_parse_intent(raw)), message)
-        return intent, "retried"
+        intent = merge_intent(
+            previous,
+            _post_validate(_parse_intent(raw)),
+            message,
+            refinement_only=flags.refinement_only,
+        )
+        return _apply_code_flags(intent, message), "retried"
     except (ValueError, ValidationError):
         return SalesIntent(query=message.strip()[:200]), "fallback"
 
 
 def intent_to_filters(intent: SalesIntent, default_country: str) -> SearchFilters:
-    """Convert an intent to search filters, applying the UI default country."""
+    """Convert an intent to search filters, always using the session market."""
     return SearchFilters(
-        country=intent.country or default_country,
+        country=default_country,
         min_price=intent.min_price,
         max_price=intent.max_price,
         online_sellable=intent.online_sellable,

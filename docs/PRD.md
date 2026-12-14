@@ -19,6 +19,14 @@ Findings from the first live pipeline test (Colab sales spike) and the vague-que
 5. **Status:** P0 to P3 are done, P4A and P4D are done in their first form, and the Colab sales spike (P4S) is under manual test.
 6. **Tooling decisions recorded** in Part V, section 5.
 
+## **Revision 1.2: sales-logic hardening, hybrid retrieval, and speed**
+
+Changes after the first manual spike and the hybrid retrieval evaluation:
+
+1. **Sales logic moved into code.** Online-only, rating, cheaper/pricier, smalltalk and injection are parsed as code-side flags; injection and smalltalk return canned replies with no model call and no search. Strict `under`/`below`/`less than`/`cheaper than` bounds subtract 0.01 and `over`/`more than`/`above` bounds add 0.01, while `up to`/`budget`/`around` stay inclusive. Refinement-only follow-ups reuse the previous query/filters and skip the model. A reason validator drops unsupported numbers, colours/materials, and comparative or subjective claims.
+2. **Hybrid retrieval landed.** The product layer uses exact NumPy vector search over normalised vectors, merged with keyword search; FAISS is reserved for a catalogue that outgrows exact search.
+3. **Speed fix (E0).** FTS schema v2→v3 added a prefix index (`2 3 4`), the OR fallback was capped, and duplicate names were deduped. Over 45 cases p50 dropped 35.8→12.6 ms, p95 404.6→42.6 ms, and max 3,099.5→73.4 ms, with retrieval hit@10 0.9706, retrieval p@10 0.8299→0.8773, vague hit@10 0.400, and 0 constraint violations.
+
 **My understanding:** We have already defined the destination. Now we need to define the engineering journey: what gets built, in what order, what depends on what, how we know each component works, and what we deliberately postpone.
 
 I propose treating this as a small software product with a modular architecture, rather than a collection of AI experiments.
@@ -101,10 +109,17 @@ The Sales agent shall:
 - Rank recommendations.
 - Explain recommendations using verified product information.
 - Parse price phrases ("under", "below", "over", "at least", with currency symbols) deterministically in Python. The LLM never decides whether a price is a minimum or a maximum.
+- Treat `under`/`below`/`less than`/`cheaper than` as strict upper bounds (subtract 0.01) and `over`/`more than`/`above` as strict lower bounds (add 0.01); treat `up to`/`budget`/`around` as inclusive.
+- Check the currency in the message against the market currency. On a mismatch, add a notice and skip price bounds.
 - Translate vague needs (for example "keep my kids' toys tidy") into product-type search terms (for example "toy storage box") before retrieval.
+- Handle online-only, rating, cheaper/pricier, smalltalk and injection phrases in code with no model call. Injection and smalltalk return canned replies with no search.
+- Reuse the previous query and filters for refinement-only follow-ups and skip the model.
 - Render each product's name, type, price, currency and URL in code from database fields. The LLM selects among the retrieved candidates by number and writes at most a short reason based on the product description.
+- Validate reasons and drop unsupported numbers, colours/materials, and comparative or subjective claims.
 - Allow the LLM to select no candidate. When nothing fits, return a fixed no-match reply and never present an unsuitable product.
 - Ask permission before presenting promotional offers.
+
+Sales message processing order: trim to 500 chars → empty asks → parse flags → injection → smalltalk → refinement without model → `extract_intent` → overwrite flags/prices from code → currency check → search → grounded compose → route in {search, refinement, smalltalk, injection, ask}.
 
 ### FR-04: Review agent
 
@@ -150,6 +165,7 @@ The system shall:
 
 - Support WhatsApp and website chat.
 - Identify the shop from the QR entry point or conversation metadata.
+- Fix the market (country) by the shop entry point; the market is never chosen by the model or by the customer's text.
 - Maintain conversation context.
 - Route requests to the appropriate agent.
 - Support multiple concurrent conversations.
@@ -193,7 +209,7 @@ Core entities:
 
 SQLite shall be used initially, with PostgreSQL as the intended production database.
 
-FAISS shall initially provide vector retrieval. A separate graph database is not required.
+Vector retrieval uses exact NumPy search over normalised vectors, merged with keyword search; FAISS is reserved only if the catalogue outgrows exact search. The embedding model is `BAAI/bge-small-en-v1.5` (384 dimensions); embedding text is built from the canonical listing; vectors are stored under schema v3; and FTS uses a prefix index (`2 3 4`). A separate graph database is not required.
 
 ## 6. Agent architecture
 
@@ -393,8 +409,8 @@ flowchart TD
   P3 --> P4A["P4A Keyword search (done)"]
   P3 --> P4D["P4D Evaluation (first set done)"]
   P3 --> P4S["P4S Sales spike (manual test)"]
-  P3 --> P4B["P4B Embeddings"]
-  P3 --> P4C["P4C Model and agent infrastructure"]
+  P3 --> P4B["P4B Embeddings (done)"]
+  P3 --> P4C["P4C Model and agent infrastructure (partial)"]
   P3 --> P5B["P5B Product relationships"]
   P4A --> P5A["P5A Hybrid retrieval"]
   P4B --> P5A
@@ -517,15 +533,15 @@ Deliverables:
 
 These can be developed in parallel after P3.
 
-**P4A. Search:** Keyword search, category filtering and structured queries. (Done: FTS5 keyword search with structured filters.)
+**P4A. Search:** Keyword search, category filtering and structured queries. (Done: FTS5 keyword search with structured filters, schema-v3 prefix index, capped OR fallback, and name dedupe.)
 
-**P4B. Embeddings:** Select a small embedding model, generate product representations, store vectors and implement similarity search. Justified by the vague-query baseline (0.40 hit rate against a 0.70 threshold). Run the benchmark on Colab.
+**P4B. Embeddings:** Select a small embedding model, generate product representations, store vectors and implement similarity search. (Done: `BAAI/bge-small-en-v1.5`, 384 dimensions, exact NumPy vector search over normalised vectors, canonical listing embedding text. Benchmark on Colab T4 over 34,932 products: retrieval hit@10 1.000, vague hit@10 1.000; keyword baseline retrieval 0.971 / vague 0.400. `evaluation/embedding_benchmark_results.json` records the result.)
 
-**P4C. Agent infrastructure:** Model interface (`core/model.py`) with an Ollama backend and a stub for tests, with hosted or other backends swappable; agent identities, prompt configuration, tool schemas and task routing.
+**P4C. Agent infrastructure:** Model interface (`core/model.py`) with an Ollama backend and a stub for tests, with hosted or other backends swappable; agent identities, prompt configuration, tool schemas and task routing. (Partly done: the model interface exists; routing is still to do.)
 
-**P4D. Evaluation:** Build test questions, expected products, expected extraction outputs and validation metrics. (Initial sets done: 35 retrieval cases and 10 vague cases.)
+**P4D. Evaluation:** Build test questions, expected products, expected extraction outputs and validation metrics. (Done in first form: 35 retrieval cases and 10 vague cases; speed and retrieval metrics recorded for the E0 fix. The hybrid threshold sweep code exists but has not been run, so `evaluation/threshold_sweep.json` does not exist yet.)
 
-**P4S. Sales spike (Colab):** A small end-to-end sales chat (intent, search, grounded answer, Gradio UI) to test whether the LLM part works before building more. Status: built; manual test (M1) in progress. First findings: price direction errors, unsuitable products for vague requests and invented reasons, which led to the FR-03 redesign (deterministic price parsing, product-noun query rewriting, select-and-render answers).
+**P4S. Sales spike (Colab):** A small end-to-end sales chat (intent, search, grounded answer, Gradio UI) to test whether the LLM part works before building more. (Done as a spike: manual M1 in progress/logged. Findings drove the FR-03 redesign: deterministic price parsing, product-noun query rewriting, select-and-render answers, and the later code-side flags/refinement/validator hardening.)
 
 **Exit condition:** Each module can be tested independently.
 
@@ -672,6 +688,8 @@ A product should be embedded once, then re-embedded only when relevant informati
 
 We should also store the embedding model name and version. Otherwise, changing models later can silently make vector comparisons invalid.
 
+**Benchmark outcome (recorded):** chosen model `BAAI/bge-small-en-v1.5` (384 dimensions), Colab T4, 34,932 products. Retrieval hit@10 1.000, vague hit@10 1.000; keyword baseline retrieval 0.971 / vague 0.400 (see `evaluation/embedding_benchmark_results.json`). Hybrid with the benchmark-suggested `min_similarity=0.6399`: retrieval hit@10 0.971, p@10 0.844, vague hit@10 0.600, p@10 0.450, 0 constraint violations. The 0.6399 threshold was too strict (it cut good vague matches). The hybrid threshold is **pending sweep** until `evaluation/threshold_sweep.json` exists; the B5 sweep code exists but has not been run.
+
 ### **2. Product relationships should have provenance**
 
 Every relationship should record where it came from:
@@ -749,16 +767,17 @@ We will preserve the interfaces needed for these capabilities without paying the
 
 # **Part VII. Our immediate next step**
 
-Current position: P0 to P3 are done, P4A and P4D are done in their first form, and the Colab sales spike (P4S) is built and under manual test.
+Current position: P0 to P3 are done; P4A, P4B, P4D and P4S are done in their first form; P4C is partly done (model interface exists, routing still to do). The sales flow now uses code-side flags, deterministic price bounds/currency checks, refinement-without-model, and a reason validator. Hybrid retrieval and the E0 speed fix are in place; the hybrid threshold is pending sweep.
 
 Next tasks, in order:
 
-1. Finish the manual spike test (log in `evaluation/spike_manual_log.md`).
-2. Revise intent extraction: deterministic price parsing and product-noun query rewriting.
-3. Revise the answer step: the LLM selects candidates by number, and code renders the facts.
-4. Rerun the five cell-4 messages and the vague set, and add them to the evaluation set.
-5. P4B embeddings and hybrid retrieval, benchmarked on Colab.
-6. Prepare the real Excel catalogue mapper.
+1. Rerun M1 (manual spike) in GB with the latest sales-logic changes and record the log in `evaluation/spike_manual_log.md`.
+2. Run the threshold sweep and set the hybrid defaults (produce `evaluation/threshold_sweep.json`).
+3. Build the session store and API.
+4. Build the website widget.
+5. Add the WhatsApp channel.
+6. Add guardrails and hosting.
+7. Prepare the real Excel catalogue mapper.
 
 Before using the IKEA dataset in a commercial application, check its source and licence.
 

@@ -158,14 +158,13 @@ def _row_to_hit(row: sqlite3.Row, match_mode: str) -> SearchHit:
 
 
 def _dedupe_hits(hits: list[SearchHit]) -> list[SearchHit]:
-    """Drop later hits that repeat an earlier (higher-ranked) name and type."""
-    seen: set[tuple[str, str | None]] = set()
+    """Drop later hits that repeat an earlier (higher-ranked) product name."""
+    seen: set[str] = set()
     deduped: list[SearchHit] = []
     for hit in hits:
-        key = (hit.product_name, hit.product_type)
-        if key in seen:
+        if hit.product_name in seen:
             continue
-        seen.add(key)
+        seen.add(hit.product_name)
         deduped.append(hit)
     return deduped
 

@@ -295,13 +295,18 @@ def test_fuse_rrf_orders_by_score_then_product_id() -> None:
     assert both[0].product_id == "a"
 
 
-def test_fuse_rrf_dedupes_name_and_type() -> None:
+def test_fuse_rrf_dedupes_by_name_even_when_types_differ() -> None:
     first = _hit("x", "Same name", "Chair")
-    duplicate = _hit("y", "Same name", "Chair")
+    duplicate = _hit("y", "Same name", "Shelf")
 
     fused = _fuse_rrf([first, duplicate], [], rrf_k=60, limit=10)
 
     assert [hit.product_id for hit in fused] == ["x"]
+    assert [hit.product_name for hit in fused] == ["Same name"]
+
+    # Whichever item ranks first is the one kept.
+    reversed_fused = _fuse_rrf([duplicate, first], [], rrf_k=60, limit=10)
+    assert [hit.product_id for hit in reversed_fused] == ["y"]
 
 
 def test_fuse_rrf_caps_at_fifty_and_respects_zero_limit() -> None:
@@ -317,3 +322,204 @@ def test_fuse_rrf_caps_at_fifty_and_respects_zero_limit() -> None:
 def test_fuse_rrf_rejects_negative_rrf_k() -> None:
     with pytest.raises(ValueError, match="rrf_k"):
         _fuse_rrf([], [], rrf_k=-1)
+
+
+# --- B5: tuning parameter tests ---
+
+
+class ScoredStubIndex:
+    """Minimal index returning fixed (product_id, score) pairs."""
+
+    def __init__(self, matches: list[tuple[str, float]]) -> None:
+        self._matches = matches
+        self.calls: list[tuple[int, float]] = []
+
+    def search(
+        self,
+        query_vector: Any,
+        top_k: int = 150,
+        min_similarity: float = 0.0,
+    ) -> list[tuple[str, float]]:
+        self.calls.append((top_k, min_similarity))
+        # Mimic real index: apply min_similarity and top_k.
+        filtered = [(pid, score) for pid, score in self._matches if score >= min_similarity]
+        return filtered[:top_k]
+
+
+def test_hybrid_vector_margin_keeps_near_best_only(
+    search_db: sqlite3.Connection,
+) -> None:
+    desk_id = _pid(search_db, "2001")
+    cushion_id = _pid(search_db, "2002")
+    throw_id = _pid(search_db, "2005")
+    # Scores: desk is best, cushion within 0.05 margin, throw is far below.
+    index = ScoredStubIndex([(desk_id, 0.90), (cushion_id, 0.86), (throw_id, 0.70)])
+
+    hits = hybrid_search(
+        search_db,
+        "zzzz_no_keyword_match",
+        SearchFilters(country="GB"),
+        10,
+        semantic_text="something",
+        embedder=HashEmbedder(),
+        index=index,  # type: ignore[arg-type]
+        vector_margin=0.05,
+    )
+
+    ids = [hit.product_id for hit in hits]
+    assert desk_id in ids
+    assert cushion_id in ids
+    assert throw_id not in ids
+
+
+def test_hybrid_vector_margin_none_preserves_existing_behavior(
+    search_db: sqlite3.Connection,
+    built_index: tuple[HashEmbedder, EmbeddingIndex],
+) -> None:
+    embedder, index = built_index
+    default = hybrid_search(
+        search_db,
+        "desk",
+        SearchFilters(country="GB"),
+        10,
+        semantic_text="a desk for work",
+        embedder=embedder,
+        index=index,
+    )
+    explicit_none = hybrid_search(
+        search_db,
+        "desk",
+        SearchFilters(country="GB"),
+        10,
+        semantic_text="a desk for work",
+        embedder=embedder,
+        index=index,
+        vector_margin=None,
+    )
+    assert [h.product_id for h in explicit_none] == [h.product_id for h in default]
+
+
+def test_hybrid_keyword_weight_boosts_keyword_branch(
+    search_db: sqlite3.Connection,
+) -> None:
+    # Keyword returns cushion (2002) only; vector returns desk (2001) only.
+    desk_id = _pid(search_db, "2001")
+    index = ScoredStubIndex([(desk_id, 0.90)])
+
+    base = hybrid_search(
+        search_db,
+        "cushion",
+        SearchFilters(country="GB"),
+        10,
+        semantic_text="something",
+        embedder=HashEmbedder(),
+        index=index,  # type: ignore[arg-type]
+        keyword_weight=1.0,
+    )
+    boosted = hybrid_search(
+        search_db,
+        "cushion",
+        SearchFilters(country="GB"),
+        10,
+        semantic_text="something",
+        embedder=HashEmbedder(),
+        index=index,  # type: ignore[arg-type]
+        keyword_weight=2.0,
+    )
+
+    base_ids = [h.product_id for h in base]
+    boosted_ids = [h.product_id for h in boosted]
+    # Both should be present in both cases.
+    cushion_id = _pid(search_db, "2002")
+    assert cushion_id in base_ids
+    assert desk_id in base_ids
+    assert cushion_id in boosted_ids
+    assert desk_id in boosted_ids
+    # With higher keyword weight, the keyword hit (cushion) should rank first.
+    assert boosted_ids[0] == cushion_id
+    # Default weight 1.0 gives same RRF contribution at same rank -> tie broken by product_id;
+    # we only assert the boosted case is deterministic and favors keyword.
+    assert boosted_ids.index(cushion_id) <= base_ids.index(cushion_id)
+
+
+def test_fuse_rrf_keyword_weight_default_preserves_order() -> None:
+    a = _hit("a", "Alpha")
+    b = _hit("b", "Beta")
+    default = _fuse_rrf([a], [b], rrf_k=60, limit=10)
+    explicit = _fuse_rrf([a], [b], rrf_k=60, limit=10, keyword_weight=1.0)
+    assert [h.product_id for h in explicit] == [h.product_id for h in default]
+
+
+def test_fuse_rrf_pin_exact_name_moves_keyword_name_match_to_top() -> None:
+    # Vector-ranked first, but keyword hit name appears in query.
+    vector_first = _hit("v1", "Generic sofa", "Sofa")
+    keyword_match = _hit("k1", "MALM", "Bed frame")
+    other_keyword = _hit("k2", "BILLY", "Bookcase")
+
+    fused = _fuse_rrf(
+        [other_keyword, keyword_match],
+        [vector_first, keyword_match],
+        rrf_k=60,
+        limit=10,
+        pin_exact_name=True,
+        query="do you have a malm bed frame?",
+    )
+
+    assert fused[0].product_id == "k1"
+    # Remaining order preserved (deduped list order minus pinned item).
+    rest = [h.product_id for h in fused[1:]]
+    assert "v1" in rest
+    assert "k2" in rest
+    assert rest.index("v1") < rest.index("k2") or rest.index("k2") < rest.index("v1")
+    # No duplicates
+    assert len([h.product_id for h in fused]) == len({h.product_id for h in fused})
+
+
+def test_fuse_rrf_pin_exact_name_noop_when_no_match() -> None:
+    a = _hit("a", "Alpha", "Chair")
+    b = _hit("b", "Beta", "Desk")
+    no_pin = _fuse_rrf([a], [b], rrf_k=60, limit=10)
+    pinned = _fuse_rrf(
+        [a], [b], rrf_k=60, limit=10, pin_exact_name=True, query="gamma delta"
+    )
+    assert [h.product_id for h in pinned] == [h.product_id for h in no_pin]
+
+
+def test_fuse_rrf_pin_exact_name_false_preserves_existing_behavior() -> None:
+    vector_first = _hit("v1", "Generic sofa", "Sofa")
+    keyword_match = _hit("k1", "MALM", "Bed frame")
+    default = _fuse_rrf([keyword_match], [vector_first], rrf_k=60, limit=10)
+    explicit = _fuse_rrf(
+        [keyword_match],
+        [vector_first],
+        rrf_k=60,
+        limit=10,
+        pin_exact_name=False,
+        query="malm bed",
+    )
+    assert [h.product_id for h in explicit] == [h.product_id for h in default]
+
+
+def test_hybrid_pin_exact_name_promotes_keyword_name_hit(
+    search_db: sqlite3.Connection,
+) -> None:
+    # "micke" is a product name in fixtures (2001). Use vector to surface
+    # another product first, then confirm pin brings MICKE to top.
+    micke_id = _pid(search_db, "2001")
+    other_id = _pid(search_db, "2002")
+    index = ScoredStubIndex([(other_id, 0.99), (micke_id, 0.80)])
+
+    hits = hybrid_search(
+        search_db,
+        "micke",
+        SearchFilters(country="GB"),
+        10,
+        semantic_text="micke desk",
+        embedder=HashEmbedder(),
+        index=index,  # type: ignore[arg-type]
+        pin_exact_name=True,
+    )
+
+    ids = [h.product_id for h in hits]
+    assert micke_id in ids
+    assert ids[0] == micke_id

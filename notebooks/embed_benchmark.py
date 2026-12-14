@@ -104,6 +104,7 @@ else:
 
 # %%
 from core.database import connect
+from services.search import SearchFilters, fetch_hits
 
 from intelligence.embeddings import (
     EmbeddingIndex,
@@ -115,12 +116,10 @@ from intelligence.embeddings import (
 
 conn = connect(WORK_ROOT / DB_RELATIVE)
 
-# Canonical embedding texts (one per product), sorted for determinism.
+# Canonical embedding texts (one per product), ordered by product id for determinism.
 product_texts = build_embedding_texts(conn)
-product_ids = sorted(product_texts)
-texts = [product_texts[pid] for pid in product_ids]
-print(f"products with embedding text: {len(product_ids)} (template={TEXT_TEMPLATE_VERSION})")
-for pid in product_ids[:3]:
+print(f"products with embedding text: {len(product_texts)} (template={TEXT_TEMPLATE_VERSION})")
+for pid in sorted(product_texts)[:3]:
     print("-", pid, "->", product_texts[pid][:160].replace("\n", " ") + ("..." if len(product_texts[pid]) > 160 else ""))
 
 
@@ -153,11 +152,11 @@ if baseline_vague:
     print("baseline vague hit@k:", baseline_vague.get("aggregate", {}).get("hit_at_k_rate"))
 
 # %% [markdown]
-# ## 3) Product metadata + candidate-filter helper
-# Vector retrieval is scored **after** applying the same hard filters as keyword search
-# (`services/search.py` semantics): country selects that country's listing; price bounds on
-# `price_num`; case-insensitive equality for category/type; rating/online_sellable as filters.
-# This keeps constraint violations comparable to the keyword baseline.
+# ## 3) Product metadata for relevance checks
+# Vector retrieval is scored **after** the search layer applies the same hard filters as keyword
+# search (`fetch_hits` / `services/search.py` semantics): country selects that country's listing;
+# price bounds on `price_num`; case-insensitive equality for category/type; rating/online_sellable
+# as filters. This keeps constraint violations comparable to the keyword baseline.
 
 # %%
 # Per-(product_id, country) listing metadata needed for filtering and relevance/violation checks.
@@ -207,69 +206,9 @@ for row in meta_rows:
 
 print(f"listing metadata rows: {len(listing_meta)}; products: {len(product_meta)}")
 
-# All known countries for filter-only country scoping.
+# All known countries (for display only; filtering goes through fetch_hits).
 all_countries = sorted({c for (_, c) in listing_meta.keys()})
 print("countries:", all_countries)
-
-
-def eligible_ids(conn, filters: dict) -> set[str] | None:
-    """Return eligible product_ids for filters, or None when no filters apply.
-
-    Semantics mirror services/search.py:
-    - country selects that country's listing row.
-    - min/max_price require country (same as search) and compare price_num.
-    - main_category/sub_category/product_type are case-insensitive equality checks.
-    - online_sellable/min_rating filter on the listing.
-    No filters -> None (meaning the full catalogue is eligible).
-    """
-    filters = dict(filters or {})
-    if not filters:
-        return None
-    country = filters.get("country")
-    if country is not None:
-        country = str(country).upper()
-    min_price = filters.get("min_price")
-    max_price = filters.get("max_price")
-    if (min_price is not None or max_price is not None) and country is None:
-        # Match search.py guard: price filters require a country. Treat as empty result.
-        return set()
-
-    params: list = []
-    if country is not None:
-        join = "JOIN product_listings l ON l.product_id = p.id AND l.country = ?"
-        params.append(country)
-    else:
-        # No country: use canonical listing (same as search.py filter-only/no-country branch).
-        join = (
-            "JOIN product_canonical_listing c ON c.product_id = p.id "
-            "JOIN product_listings l ON l.id = c.listing_id"
-        )
-    where: list[str] = []
-    if min_price is not None:
-        where.append("l.price_num >= ?")
-        params.append(float(min_price))
-    if max_price is not None:
-        where.append("l.price_num <= ?")
-        params.append(float(max_price))
-    if filters.get("online_sellable") is not None:
-        where.append("l.online_sellable = ?")
-        params.append(1 if filters["online_sellable"] else 0)
-    if filters.get("main_category") is not None:
-        where.append("LOWER(l.main_category) = LOWER(?)")
-        params.append(str(filters["main_category"]))
-    if filters.get("sub_category") is not None:
-        where.append("LOWER(l.sub_category) = LOWER(?)")
-        params.append(str(filters["sub_category"]))
-    if filters.get("product_type") is not None:
-        where.append("LOWER(l.product_type) = LOWER(?)")
-        params.append(str(filters["product_type"]))
-    if filters.get("min_rating") is not None:
-        where.append("l.product_rating >= ?")
-        params.append(float(filters["min_rating"]))
-    where_sql = ("WHERE " + " AND ".join(where)) if where else ""
-    sql = f"SELECT p.id AS product_id FROM products p {join} {where_sql}"
-    rows = conn.execute(sql, params).fetchall()
-    return {str(r["product_id"]) for r in rows}
 
 # %% [markdown]
 # ## 4) Relevance + metrics (matches `evaluation/retrieval_eval.py`)
@@ -433,7 +372,7 @@ OUT_OF_DOMAIN_PROBES = [
 
 BATCH_SIZE = 64
 TOP_K = 10
-# We keep the full ranked list per query by scoring all eligible products (17k max, cheap as dot product).
+# Each query asks the index for its top 150 vectors, then the search layer applies hard filters.
 
 
 def model_slug(model_name: str) -> str:
@@ -454,39 +393,35 @@ def l2_normalize(mat: np.ndarray) -> np.ndarray:
 # %%
 all_model_results: list[dict] = []
 
-# Precompute eligible sets per case (deterministic, independent of model).
-case_eligible: dict[str, set[str] | None] = {}
-for case in retrieval_cases + vague_cases:
-    case_eligible[case["id"]] = eligible_ids(conn, case.get("filters", {}))
-
-# product_id -> row index in the vectors matrix
-pid_to_idx = {pid: i for i, pid in enumerate(product_ids)}
-all_indices = np.arange(len(product_ids))
+# Expected index ids, ordered the same way as build_index (product id ascending).
+expected_ids = sorted(product_texts)
 
 
-def ranked_product_ids_for_query(
-    query_vec: np.ndarray, doc_matrix: np.ndarray, eligible: set[str] | None, top_k: int
+def case_filters(case: dict) -> SearchFilters:
+    """Build search-layer filters from an evaluation case."""
+    return SearchFilters(**dict(case.get("filters", {})))
+
+
+def vector_search(
+    embedder,
+    index: EmbeddingIndex,
+    query: str,
+    filters: SearchFilters | None,
+    limit: int = TOP_K,
 ) -> list[tuple[str, float]]:
-    """Return top_k (product_id, cosine_score) after applying eligibility mask."""
-    scores = doc_matrix @ query_vec.astype(np.float32)
-    if eligible is None:
-        mask_idx = all_indices
-    else:
-        # Build mask index list (sorted for determinism when scores tie).
-        mask_idx = np.array([pid_to_idx[pid] for pid in product_ids if pid in eligible], dtype=np.int64)
-        if mask_idx.size == 0:
-            return []
-    masked_scores = scores[mask_idx]
-    k = min(top_k, masked_scores.shape[0])
-    if k <= 0:
+    """Vector-only retrieval through the library index and search layer.
+
+    Encodes the query, asks the index for its top-150 vectors (no similarity
+    threshold), hydrates them with ``fetch_hits`` so the search layer applies
+    the hard filters, then keeps at most ``limit`` hits in vector-rank order.
+    """
+    if not index.ids:
         return []
-    # argpartition for top-k, then sort that slice by score desc, then pid asc for tie-break.
-    top_part = np.argpartition(-masked_scores, k - 1)[:k]
-    top_part = top_part[np.argsort(-masked_scores[top_part], kind="mergesort")]
-    # Stable tie-break: score desc, product_id asc.
-    ranked = [(product_ids[int(mask_idx[i])], float(masked_scores[i])) for i in top_part]
-    ranked.sort(key=lambda x: (-x[1], x[0]))
-    return ranked[:top_k]
+    query_vec = embedder.encode_query(query)
+    candidates = index.search(query_vec, top_k=150, min_similarity=None)
+    scores = dict(candidates)
+    hydrated = fetch_hits(conn, list(scores), filters)
+    return [(pid, score) for pid, score in scores.items() if pid in hydrated][:limit]
 
 
 for spec in MODEL_CANDIDATES:
@@ -521,13 +456,14 @@ for spec in MODEL_CANDIDATES:
         else:
             cached_bench = json.loads(benchmark_meta_path.read_text(encoding="utf-8"))
             cache_compatible = (
-                cached_index.ids == product_ids
+                cached_index.ids == expected_ids
                 and cached_index.meta.get("template_version") == TEXT_TEMPLATE_VERSION
                 and cached_index.meta.get("model") == model_name
                 and cached_bench.get("query_prefix") == spec["query_prefix"]
                 and cached_bench.get("document_prefix") == spec["document_prefix"]
             )
             if cache_compatible:
+                index = cached_index
                 doc_matrix = cached_index.vectors.astype(np.float32)
                 used_cache = True
                 encode_seconds = cached_bench.get("encode_seconds")
@@ -548,13 +484,14 @@ for spec in MODEL_CANDIDATES:
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         encode_seconds = time.perf_counter() - t0
-        # Ensure matrix is aligned to our product_ids order.
-        if index.ids == product_ids:
+        # Ensure matrix is aligned to the expected product-id order.
+        if index.ids == expected_ids:
             doc_matrix = index.vectors.astype(np.float32)
         else:
-            # Re-align defensively.
+            # Re-align defensively (ids must stay aligned with the matrix rows).
             idx_map = {pid: i for i, pid in enumerate(index.ids)}
-            doc_matrix = np.stack([index.vectors[idx_map[pid]] for pid in product_ids]).astype(np.float32)
+            doc_matrix = np.stack([index.vectors[idx_map[pid]] for pid in expected_ids]).astype(np.float32)
+            index = EmbeddingIndex(ids=expected_ids, vectors=doc_matrix, meta=index.meta)
         if torch.cuda.is_available():
             peak_gpu_mb = float(torch.cuda.max_memory_allocated() / 1024**2)
         print(
@@ -572,7 +509,7 @@ for spec in MODEL_CANDIDATES:
                     "query_prefix": spec["query_prefix"],
                     "document_prefix": spec["document_prefix"],
                     "text_template_version": TEXT_TEMPLATE_VERSION,
-                    "n_products": len(product_ids),
+                    "n_products": len(index.ids),
                     "dim": int(doc_matrix.shape[1]),
                     "encode_seconds": encode_seconds,
                     "peak_gpu_mb": peak_gpu_mb,
@@ -583,9 +520,9 @@ for spec in MODEL_CANDIDATES:
         )
     else:
         # Cache hit: report shape but no encode time (unknown). We still record None.
-        if doc_matrix.ndim != 2 or doc_matrix.shape[0] != len(product_ids):
+        if doc_matrix.ndim != 2 or doc_matrix.shape[0] != len(expected_ids):
             raise RuntimeError(
-                f"Cached vectors shape {doc_matrix.shape} does not match product count {len(product_ids)}"
+                f"Cached vectors shape {doc_matrix.shape} does not match product count {len(expected_ids)}"
             )
 
     # Safety: ensure normalized (build_index/encode_documents should already normalize).
@@ -593,6 +530,8 @@ for spec in MODEL_CANDIDATES:
     if not np.allclose(norms, 1.0, atol=1e-3):
         print(f"  NOTE: normalizing cached/returned vectors (norm range {norms.min():.4f}..{norms.max():.4f})")
         doc_matrix = l2_normalize(doc_matrix)
+    # Keep the in-memory index aligned with the matrix we are about to search.
+    index.vectors = doc_matrix
 
     dim = int(doc_matrix.shape[1])
     print(f"  vector dim: {dim}")
@@ -603,13 +542,7 @@ for spec in MODEL_CANDIDATES:
         t0 = time.perf_counter()
         for case in cases:
             query = case.get("query") or ""
-            qv = embedder.encode_query(query).astype(np.float32)
-            # Defensive normalization
-            qn = float(np.linalg.norm(qv))
-            if not np.isclose(qn, 1.0, atol=1e-3):
-                qv = qv / (qn if qn else 1.0)
-            eligible = case_eligible.get(case["id"])
-            ranked = ranked_product_ids_for_query(qv, doc_matrix, eligible, TOP_K)
+            ranked = vector_search(embedder, index, query, case_filters(case), TOP_K)
             results_by_case[case["id"]] = [pid for pid, _ in ranked]
             per_case_scores[case["id"]] = [score for _, score in ranked]
         total_s = time.perf_counter() - t0
@@ -641,21 +574,17 @@ for spec in MODEL_CANDIDATES:
         for c in misses[:8]:
             print(f"    - {c['id']} q={c['query']!r} top={c['top_product_names'][:3]}")
 
-    # Out-of-domain probes: top-1 cosine over ALL products (no filters).
+    # Out-of-domain probes: top-1 over ALL products (no filters, no threshold).
     probe_results = []
     for probe in OUT_OF_DOMAIN_PROBES:
-        qv = embedder.encode_query(probe).astype(np.float32)
-        qn = float(np.linalg.norm(qv))
-        if not np.isclose(qn, 1.0, atol=1e-3):
-            qv = qv / (qn if qn else 1.0)
-        scores = doc_matrix @ qv
-        best_idx = int(np.argmax(scores))
+        top = index.search(embedder.encode_query(probe), top_k=1, min_similarity=None)
+        top_id, top_score = top[0] if top else (None, float("nan"))
         probe_results.append(
             {
                 "query": probe,
-                "top1_product_id": product_ids[best_idx],
-                "top1_product_name": product_meta.get(product_ids[best_idx], {}).get("product_name"),
-                "top1_score": float(scores[best_idx]),
+                "top1_product_id": top_id,
+                "top1_product_name": product_meta.get(top_id, {}).get("product_name") if top_id else None,
+                "top1_score": float(top_score),
             }
         )
         print(f"  probe {probe!r} -> {probe_results[-1]['top1_score']:.4f} | {probe_results[-1]['top1_product_name']}")
@@ -663,19 +592,15 @@ for spec in MODEL_CANDIDATES:
     # Vague-query top-1 similarities (no filters) for threshold guidance.
     vague_probe_results = []
     for case in vague_cases:
-        qv = embedder.encode_query(case["query"]).astype(np.float32)
-        qn = float(np.linalg.norm(qv))
-        if not np.isclose(qn, 1.0, atol=1e-3):
-            qv = qv / (qn if qn else 1.0)
-        scores = doc_matrix @ qv
-        best_idx = int(np.argmax(scores))
+        top = index.search(embedder.encode_query(case["query"]), top_k=1, min_similarity=None)
+        top_id, top_score = top[0] if top else (None, float("nan"))
         vague_probe_results.append(
             {
                 "id": case["id"],
                 "query": case["query"],
-                "top1_product_id": product_ids[best_idx],
-                "top1_product_name": product_meta.get(product_ids[best_idx], {}).get("product_name"),
-                "top1_score": float(scores[best_idx]),
+                "top1_product_id": top_id,
+                "top1_product_name": product_meta.get(top_id, {}).get("product_name") if top_id else None,
+                "top1_score": float(top_score),
             }
         )
 
@@ -692,9 +617,9 @@ for spec in MODEL_CANDIDATES:
         "query_prefix": spec["query_prefix"],
         "document_prefix": spec["document_prefix"],
         "dim": dim,
-        "n_products": len(product_ids),
+        "n_products": len(index.ids),
         "encode_seconds": encode_seconds,
-        "docs_per_second": (len(product_ids) / encode_seconds) if encode_seconds else None,
+        "docs_per_second": (len(index.ids) / encode_seconds) if encode_seconds else None,
         "peak_gpu_mb": peak_gpu_mb,
         "used_cache": used_cache,
         "retrieval": {k: v for k, v in retrieval_eval.items() if not k.startswith("_")},
@@ -819,7 +744,7 @@ print("\nRECOMMENDED MODEL:", recommended_model)
 # Assemble JSON output.
 output = {
     "text_template_version": TEXT_TEMPLATE_VERSION,
-    "n_products": len(product_ids),
+    "n_products": len(product_texts),
     "top_k": TOP_K,
     "batch_size": BATCH_SIZE,
     "models": [

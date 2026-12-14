@@ -131,6 +131,8 @@ print("Smoke reply:", smoke_reply)
 print(f"Latency: {elapsed_s:.2f}s")
 
 # %% Pipeline test: five sample messages through SalesSession.
+import time
+
 from core.database import connect, init_db
 from intelligence.embeddings import (
     TEXT_TEMPLATE_VERSION,
@@ -140,6 +142,7 @@ from intelligence.embeddings import (
 )
 from services.intent import extract_intent
 from services.sales_spike import SalesSession
+from services.search import SearchFilters, search_products
 from services.search_index import rebuild_search_index
 
 conn = connect(WORK_ROOT / DB_RELATIVE)
@@ -227,6 +230,17 @@ print(
 )
 hybrid = (embedder, embedding_index, float(embedding_config["min_similarity"]))
 
+# Warm the OS file cache and SQLite page cache before the first sample message:
+# read avero.db sequentially in 64 MB chunks, then run and discard three searches.
+warmup_started = time.perf_counter()
+with (WORK_ROOT / DB_RELATIVE).open("rb") as db_file:
+    while db_file.read(64 * 1024 * 1024):
+        pass
+for warmup_query in ("desk lamp", "bookcase", "sofa"):
+    search_products(conn, warmup_query, SearchFilters(country="GB"), limit=10)
+warmup_seconds = time.perf_counter() - warmup_started
+print(f"cache warm-up and 3 searches: {warmup_seconds:.2f} s")
+
 session = SalesSession(conn, model, country="GB", hybrid=hybrid)
 SAMPLE_MESSAGES = [
     "a desk lamp under \u00a330",
@@ -241,6 +255,7 @@ for message in SAMPLE_MESSAGES:
     reply = session.handle(message)
     print("=" * 72)
     print("MESSAGE:", message)
+    print("ROUTE:", reply.route)
     print("INTENT:", json.dumps(reply.intent.model_dump(mode="json"), indent=2))
     print("STATUS:", reply.intent_status)
     print("FILTERS:", reply.filters)
@@ -273,7 +288,7 @@ countries = [
         "SELECT DISTINCT country FROM product_listings ORDER BY country"
     ).fetchall()
 ]
-default_country = "GB" if "GB" in countries else (countries[0] if countries else "GB")
+default_country = "GB"
 
 state: dict[str, object] = {
     "country": default_country,
@@ -301,6 +316,7 @@ def respond(
     history.append({"role": "assistant", "content": reply.text})
     panel = jsonable(
         {
+            "route": reply.route,
             "intent": reply.intent.model_dump(mode="json"),
             "intent_status": reply.intent_status,
             "filters": reply.filters,
@@ -328,7 +344,7 @@ with gr.Blocks(title="Avero sales spike") as demo:
     country_dropdown = gr.Dropdown(
         choices=countries,
         value=default_country,
-        label="Country",
+        label="Market (set by the shop in production)",
     )
     panel = gr.JSON(label="Last intent, filters, hits and timings")
 

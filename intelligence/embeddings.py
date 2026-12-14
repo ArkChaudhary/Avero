@@ -113,7 +113,13 @@ class SentenceTransformerEmbedder:
         self.query_prefix = query_prefix
         self.document_prefix = document_prefix
         self._model = SentenceTransformer(model_name)
-        dimension = self._model.get_sentence_embedding_dimension()
+        # sentence-transformers >=3 exposes get_embedding_dimension(); older
+        # releases only provide get_sentence_embedding_dimension().
+        get_dimension = getattr(self._model, "get_embedding_dimension", None)
+        if callable(get_dimension):
+            dimension = get_dimension()
+        else:
+            dimension = self._model.get_sentence_embedding_dimension()
         if dimension is None:
             raise ValueError(
                 f"Model {model_name!r} did not report an embedding dimension"
@@ -334,9 +340,13 @@ class EmbeddingIndex:
         self,
         query_vector: np.ndarray,
         top_k: int = 150,
-        min_similarity: float = 0.0,
+        min_similarity: float | None = 0.0,
     ) -> list[tuple[str, float]]:
-        """Return ``(product_id, score)`` pairs ordered by score then id."""
+        """Return ``(product_id, score)`` pairs ordered by score then id.
+
+        ``min_similarity=None`` disables the threshold and returns the top
+        ``top_k`` hits regardless of score.
+        """
 
         query = np.asarray(query_vector, dtype=np.float32)
         if query.ndim != 1:
@@ -355,10 +365,26 @@ class EmbeddingIndex:
         hits = [
             (product_id, float(score))
             for product_id, score in zip(self.ids, scores)
-            if float(score) >= min_similarity
+            if min_similarity is None or float(score) >= min_similarity
         ]
         hits.sort(key=lambda item: (-item[1], item[0]))
         return hits[:top_k]
+
+
+def _can_reuse_existing(
+    existing: EmbeddingIndex, embedder: Embedder, dim: int
+) -> bool:
+    """Return whether ``existing`` was built with the same embedder and shape."""
+
+    if existing.meta.get("model") != embedder.name:
+        return False
+    if existing.meta.get("dim") != dim:
+        return False
+    if existing.vectors.ndim != 2 or existing.vectors.shape[1] != dim:
+        return False
+    if len(existing.ids) != existing.vectors.shape[0]:
+        return False
+    return isinstance(existing.meta.get("text_sha256"), dict)
 
 
 def build_index(
@@ -367,8 +393,15 @@ def build_index(
     output_dir: str | Path,
     *,
     batch_size: int = 64,
+    existing: EmbeddingIndex | None = None,
 ) -> EmbeddingIndex:
-    """Embed every product, save the index to ``output_dir`` and return it."""
+    """Embed every product, save the index to ``output_dir`` and return it.
+
+    When *existing* is a compatible index, vectors for products whose rendered
+    embedding text hash is unchanged are copied instead of re-embedded. Products
+    that are new or whose text changed are re-embedded, and products that no
+    longer exist in the catalogue are dropped.
+    """
 
     if batch_size < 1:
         raise ValueError(f"batch_size must be positive, got {batch_size}")
@@ -377,23 +410,55 @@ def build_index(
     product_ids = sorted(texts)
     if not product_ids:
         raise ValueError(
-            "Cannot build an embedding index: no products with canonical listings"
+            "product_canonical_listing is empty. Run rebuild_search_index(conn) "
+            "or scripts/build_search_index.py first."
         )
 
     dim = int(embedder.dim)
+    text_hashes = {
+        product_id: hashlib.sha256(
+            texts[product_id].encode("utf-8")
+        ).hexdigest()
+        for product_id in product_ids
+    }
+
+    reusable: dict[str, np.ndarray] = {}
+    if existing is not None and _can_reuse_existing(existing, embedder, dim):
+        old_hashes = existing.meta["text_sha256"]
+        positions = {
+            product_id: row for row, product_id in enumerate(existing.ids)
+        }
+        for product_id in product_ids:
+            row = positions.get(product_id)
+            if (
+                row is not None
+                and old_hashes.get(product_id) == text_hashes[product_id]
+            ):
+                reusable[product_id] = existing.vectors[row]
+
     vectors = np.zeros((len(product_ids), dim), dtype=np.float32)
-    for start in range(0, len(product_ids), batch_size):
-        batch_ids = product_ids[start : start + batch_size]
-        batch_texts = [texts[product_id] for product_id in batch_ids]
+    pending: list[tuple[int, str]] = []
+    for row, product_id in enumerate(product_ids):
+        cached = reusable.get(product_id)
+        if cached is None:
+            pending.append((row, product_id))
+        else:
+            vectors[row] = cached
+
+    for start in range(0, len(pending), batch_size):
+        batch = pending[start : start + batch_size]
+        batch_texts = [texts[product_id] for _, product_id in batch]
         raw = embedder.encode_documents(batch_texts)
         batch_vectors = np.asarray(raw, dtype=np.float32)
-        expected = (len(batch_ids), dim)
+        expected = (len(batch), dim)
         if batch_vectors.shape != expected:
             raise ValueError(
                 f"Embedder {embedder.name!r} returned shape "
                 f"{batch_vectors.shape}, expected {expected}"
             )
-        vectors[start : start + len(batch_ids)] = _l2_normalize_rows(batch_vectors)
+        normalized = _l2_normalize_rows(batch_vectors)
+        for offset, (row, _) in enumerate(batch):
+            vectors[row] = normalized[offset]
 
     meta: dict[str, Any] = {
         "model": embedder.name,
@@ -401,12 +466,7 @@ def build_index(
         "template_version": TEXT_TEMPLATE_VERSION,
         "count": len(product_ids),
         "created_at": _utc_now_iso(),
-        "text_sha256": {
-            product_id: hashlib.sha256(
-                texts[product_id].encode("utf-8")
-            ).hexdigest()
-            for product_id in product_ids
-        },
+        "text_sha256": text_hashes,
     }
     index = EmbeddingIndex(ids=product_ids, vectors=vectors, meta=meta)
     index.save(output_dir)

@@ -11,6 +11,7 @@ from scripts.eval_hybrid import (
     load_recommendation,
     model_slug,
     output_path_for,
+    select_best_sweep_config,
 )
 
 
@@ -128,3 +129,68 @@ def test_compare_to_baseline_reports_case_regressions_and_gains() -> None:
     assert comparison["baseline_hit_at_k"] == 0.8
     assert comparison["hit_at_k_delta"] == pytest.approx(-0.1)
     assert comparison["precision_delta"] == pytest.approx(0.1)
+
+
+
+def test_select_best_sweep_config_applies_constraints_and_prefers_vague() -> None:
+    results = [
+        {
+            "config": {"min_similarity": 0.0, "vector_margin": None, "keyword_weight": 1.0, "pin_exact_name": False},
+            "retrieval": {"hit_at_k_rate": 0.95, "total_constraint_violations": 0},
+            "vague": {"hit_at_k_rate": 0.6, "total_constraint_violations": 0},
+            "ood": {"vector_hit_queries": 1},
+            "all_name_cases_hit_top3": True,
+        },
+        {
+            # Higher vague but fails retrieval guardrail.
+            "config": {"min_similarity": 0.0, "vector_margin": 0.05, "keyword_weight": 1.0, "pin_exact_name": False},
+            "retrieval": {"hit_at_k_rate": 0.90, "total_constraint_violations": 0},
+            "vague": {"hit_at_k_rate": 0.9, "total_constraint_violations": 0},
+            "ood": {"vector_hit_queries": 0},
+            "all_name_cases_hit_top3": True,
+        },
+        {
+            # Eligible and best vague among eligible.
+            "config": {"min_similarity": 0.55, "vector_margin": 0.08, "keyword_weight": 1.0, "pin_exact_name": False},
+            "retrieval": {"hit_at_k_rate": 0.97, "total_constraint_violations": 0},
+            "vague": {"hit_at_k_rate": 0.8, "total_constraint_violations": 0},
+            "ood": {"vector_hit_queries": 2},
+            "all_name_cases_hit_top3": True,
+        },
+        {
+            # Fails OOD guardrail.
+            "config": {"min_similarity": 0.0, "vector_margin": None, "keyword_weight": 2.0, "pin_exact_name": True},
+            "retrieval": {"hit_at_k_rate": 0.98, "total_constraint_violations": 0},
+            "vague": {"hit_at_k_rate": 0.85, "total_constraint_violations": 0},
+            "ood": {"vector_hit_queries": 3},
+            "all_name_cases_hit_top3": True,
+        },
+        {
+            # Fails name-case guardrail.
+            "config": {"min_similarity": 0.6, "vector_margin": None, "keyword_weight": 1.0, "pin_exact_name": False},
+            "retrieval": {"hit_at_k_rate": 0.99, "total_constraint_violations": 0},
+            "vague": {"hit_at_k_rate": 0.84, "total_constraint_violations": 0},
+            "ood": {"vector_hit_queries": 0},
+            "all_name_cases_hit_top3": False,
+        },
+    ]
+
+    selected = select_best_sweep_config(results, keyword_retrieval_hit_at_10=0.97)
+
+    assert selected is not None
+    assert selected["config"]["min_similarity"] == 0.55
+    assert selected["config"]["vector_margin"] == 0.08
+    assert selected["vague"]["hit_at_k_rate"] == 0.8
+
+
+def test_select_best_sweep_config_returns_none_when_no_eligible() -> None:
+    results = [
+        {
+            "config": {"min_similarity": 0.0, "vector_margin": None, "keyword_weight": 1.0, "pin_exact_name": False},
+            "retrieval": {"hit_at_k_rate": 0.90, "total_constraint_violations": 0},
+            "vague": {"hit_at_k_rate": 0.9, "total_constraint_violations": 0},
+            "ood": {"vector_hit_queries": 0},
+            "all_name_cases_hit_top3": True,
+        }
+    ]
+    assert select_best_sweep_config(results, keyword_retrieval_hit_at_10=0.97) is None
