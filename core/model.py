@@ -1,11 +1,9 @@
-"""Chat-model interface and the two implementations used by the sales spike.
+"""Chat-model interface and implementations.
 
-The HTTP client targets Ollama's ``POST /api/chat`` endpoint. The request shape
-(``model``, ``messages``, ``stream``, ``options.temperature``,
-``options.num_predict`` and the optional JSON-schema ``format``) follows the
-current API documentation:
-https://github.com/ollama/ollama/blob/main/docs/api.md#generate-a-chat-completion
-(also served at https://docs.ollama.com/api).
+``OllamaModel`` targets Ollama's ``POST /api/chat`` endpoint (see
+https://github.com/ollama/ollama/blob/main/docs/api.md#generate-a-chat-completion).
+``OpenAICompatibleModel`` targets an OpenAI-compatible ``POST /v1/chat/completions``
+endpoint for the hosted FAQ chatbot.
 """
 
 from __future__ import annotations
@@ -156,3 +154,97 @@ class StubModel:
         response = self.responses[self._next]
         self._next += 1
         return response
+class OpenAICompatibleModel:
+    """Chat model backed by an OpenAI-compatible chat completions API."""
+
+    def __init__(
+        self,
+        model: str,
+        base_url: str,
+        api_key: str,
+        timeout_s: float = 30,
+        max_tokens_cap: int = 512,
+    ) -> None:
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.timeout_s = timeout_s
+        self.max_tokens_cap = max_tokens_cap
+
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        json_schema: dict | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 512,
+    ) -> str:
+        capped_tokens = min(max_tokens, self.max_tokens_cap)
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": capped_tokens,
+        }
+        if json_schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "response", "schema": json_schema},
+            }
+
+        request = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+            method="POST",
+        )
+
+        try:
+            response = urllib.request.urlopen(request, timeout=self.timeout_s)
+            try:
+                status = getattr(response, "status", None)
+                if status is None:
+                    getcode = getattr(response, "getcode", None)
+                    if callable(getcode):
+                        status = getcode()
+                if isinstance(status, int) and status != 200:
+                    raise ModelError(
+                        f"Model API returned HTTP {status} for {self.base_url}/chat/completions"
+                    )
+                raw = response.read()
+            finally:
+                close = getattr(response, "close", None)
+                if callable(close):
+                    close()
+        except ModelError:
+            raise
+        except urllib.error.HTTPError as exc:
+            # Never include the key; exc.reason/body from the server is safe to surface.
+            detail = exc.reason
+            raise ModelError(
+                f"Model API returned HTTP {exc.code} for {self.base_url}/chat/completions: {detail}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise ModelError(f"Could not reach model API at {self.base_url}: {exc.reason}") from exc
+        except TimeoutError as exc:
+            raise ModelError(
+                f"Model API request to {self.base_url} timed out after {self.timeout_s}s"
+            ) from exc
+        except OSError as exc:
+            raise ModelError(f"Model API request to {self.base_url} failed: {exc}") from exc
+
+        try:
+            text = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+            data = json.loads(text)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ModelError("Model API returned a response that is not valid JSON") from exc
+
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, TypeError, IndexError) as exc:
+            raise ModelError("Model API response is missing choices[0].message.content") from exc
+        if not isinstance(content, str):
+            raise ModelError("Model API response content is not a string")
+        return content

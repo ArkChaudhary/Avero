@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     model_name: str = ""
     embedding_model: str = ""
 
+    # Hosted OpenAI-compatible chat model (FAQ chatbot).
+    model_base_url: str = "https://api.openai.com/v1"
+    model_api_key: str = ""
+    model_id: str = ""
+
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
