@@ -1062,3 +1062,11 @@ Reported: 396 non-slow and 3 slow tests passed. All changes were uncommitted at 
 - Sessions: in-memory store, server-generated IDs, TTL + max-session cap (new unknown/expired IDs are replaced). Per-IP rate limit and a global daily model-call limit (only model-consuming requests counted). Message text is not logged.
 - Tests: `python -m pytest -m "not slow" -q` -> 434 passed, 3 deselected, 1 warning (includes 13 new API tests using `StubModel`; no real model calls). The warning is an environment deprecation notice from Starlette's test client.
 - Deviation: implemented with Starlette (not FastAPI) because the installed `fastapi` package is incompatible with the installed Starlette in this environment; endpoint behavior matches the card. `web/index.html` is a minimal placeholder (C4 builds the widget).
+
+## C4: Chat widget (implemented)
+
+- Added `web/index.html` (placeholder home page + chat mount), `web/chat.js` (self-contained widget, no framework), and `web/chat.css`.
+- Widget uses DOM APIs and `textContent` only (no `innerHTML`). Shows loading (`Sending...`/`Thinking...`) and error states; usable on mobile via responsive CSS.
+- Notice shown in UI: automated assistant, do not share sensitive details.
+- Manual smoke via Starlette `TestClient`: `GET /` serves the page with the chat mount/script, `/static/chat.js` and `/static/chat.css` served. Automated tests unchanged: `python -m pytest -m "not slow" -q` -> 434 passed, 3 deselected, 1 warning.
+- Not browser-tested on a real desktop/mobile device in this run (static smoke + responsive CSS only).

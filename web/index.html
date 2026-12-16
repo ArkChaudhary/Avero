@@ -4,11 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Avero</title>
+  <link rel="stylesheet" href="/static/chat.css">
 </head>
 <body>
-  <main>
-    <h1>Avero</h1>
-    <p>FAQ chat coming soon.</p>
+  <main class="page">
+    <header class="page-header">
+      <p class="eyebrow">Avero</p>
+      <h1>Home &amp; kitchen essentials</h1>
+      <p class="lede">Have a question about our products or policies? Ask our assistant.</p>
+    </header>
+
+    <section class="chat-section" aria-label="FAQ chat">
+      <div id="avero-chat" data-avero-chat></div>
+    </section>
   </main>
+
+  <script src="/static/chat.js" defer></script>
 </body>
 </html>

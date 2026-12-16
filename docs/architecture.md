@@ -64,7 +64,7 @@ Flow: browser -> \POST /api/chat\ -> \services/faq.py\ -> hosted model behind \C
 - \services/faq.py\ - loads approved content (\content/policies.md\, \content/products.md\), removes TODO lines, answers via \ChatModel\ (last 3 exchanges), and falls back on model failure or ungrounded numbers/links. Empty/smalltalk/injection messages return canned replies with no model call.
 - \content/\ - approved FAQ content (demo data). Content limit 30,000 characters (configurable); message limit 500 characters.
 - `main.py` - Starlette app (ASGI) built from env settings. Endpoints: `GET /` serves `web/index.html`, `GET /api/health`, `POST /api/chat` (`{session_id?, message}` -> `{session_id, reply, route}`). Sessions are in-memory (TTL/cap), per-IP rate limit, global daily model-call limit. Message text is not logged. Fails at startup if `MODEL_API_KEY`/`MODEL_ID` is missing.
-- `web/` - static site files (placeholder `index.html`; C4 adds chat widget).
+- `web/` - static site files: `index.html` (placeholder home + chat mount), `chat.js` (self-contained widget, DOM/textContent only, no innerHTML), `chat.css` (responsive layout).
 
 ## Database Tables
 

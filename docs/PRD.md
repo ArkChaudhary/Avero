@@ -16,7 +16,7 @@ Later, not yet designed: a QR code sent with each product leads to the website, 
 
 Paused: sales agent, hybrid tuning, review and analyst agents, relationships, recommendations, WhatsApp. This revision overrides conflicting priorities, acceptance criteria and next steps below. Task cards: `claude/tasks_faq_chatbot.md`.
 
-Status: C0-D0-C1-C2 done; C3 API app implemented (tests pass); C4-C5 pending.
+Status: C0-D0-C1-C2-C3 done; C4 chat widget implemented; C5 pending (needs server/domain).
 
 ## **Revision 1.1: what changed and why**
 

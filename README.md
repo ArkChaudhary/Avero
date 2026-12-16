@@ -36,7 +36,8 @@ FAQ chatbot (C0-C5). Sales/search pipeline is paused (see `docs/sales_spike.md`)
 
    (Or `uvicorn main:app --host 0.0.0.0 --port 8000`.)
 
-3. Endpoints: `GET /` (web), `GET /api/health`, `POST /api/chat` with
+3. Open `http://localhost:8000/` for the chat widget, or use the API directly:
+   `GET /api/health`, `POST /api/chat` with
    `{"session_id": "...", "message": "..."}`.
 
 Run the fast test suite (no real model calls; API tests use `StubModel`):
