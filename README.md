@@ -24,11 +24,22 @@ FAQ chatbot (C0-C5). Sales/search pipeline is paused (see `docs/sales_spike.md`)
 
 ## Quick start (FAQ chatbot)
 
-The FAQ module (C2) loads approved content from `content/policies.md` and
-`content/products.md` at startup and answers via a hosted `ChatModel`. The
-FastAPI app/run command will be added in C3.
+1. Copy `.env.example` to `.env` and set `MODEL_API_KEY` and `MODEL_ID` (and
+   optionally `MODEL_BASE_URL`).
 
-Run the fast test suite (covers FAQ module + existing tests):
+2. Run the API (one worker; in-memory sessions). The app fails at startup with a
+   clear message if `MODEL_API_KEY`/`MODEL_ID` is missing:
+
+   ```bash
+   python main.py
+   ```
+
+   (Or `uvicorn main:app --host 0.0.0.0 --port 8000`.)
+
+3. Endpoints: `GET /` (web), `GET /api/health`, `POST /api/chat` with
+   `{"session_id": "...", "message": "..."}`.
+
+Run the fast test suite (no real model calls; API tests use `StubModel`):
 
 ```bash
 python -m pytest -m "not slow" -q

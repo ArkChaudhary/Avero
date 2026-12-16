@@ -1054,3 +1054,11 @@ Reported: 396 non-slow and 3 slow tests passed. All changes were uncommitted at 
 - Demo content copied to `content/` from owner-supplied `docs/policies.md` and `docs/products.md` without wording changes (kept in docs as supplied).
 - Tests: `python -m pytest -m "not slow" -q` -> 421 passed, 3 deselected (includes 17 new FAQ tests). No real model calls.
 - Deviation: content was supplied in `docs/` (not `content/`); copied unchanged to `content/` for the module.
+
+## C3: FAQ API app (implemented)
+
+- Added Starlette ASGI app in `main.py` (built from env settings via `create_app()`/`create_app_from_env()`). Fails fast with a clear `RuntimeError` when `MODEL_API_KEY` or `MODEL_ID` is missing; `python main.py` checks before starting uvicorn.
+- Endpoints: `GET /` serves `web/index.html` (placeholder), `GET /api/health` -> `{"status":"ok"}`, `POST /api/chat` accepts `{session_id?, message}` and returns `{session_id, reply, route}`. Routes come from `FaqService` (`answer`/`smalltalk`/`injection`/`ask`/`fallback`).
+- Sessions: in-memory store, server-generated IDs, TTL + max-session cap (new unknown/expired IDs are replaced). Per-IP rate limit and a global daily model-call limit (only model-consuming requests counted). Message text is not logged.
+- Tests: `python -m pytest -m "not slow" -q` -> 434 passed, 3 deselected, 1 warning (includes 13 new API tests using `StubModel`; no real model calls). The warning is an environment deprecation notice from Starlette's test client.
+- Deviation: implemented with Starlette (not FastAPI) because the installed `fastapi` package is incompatible with the installed Starlette in this environment; endpoint behavior matches the card. `web/index.html` is a minimal placeholder (C4 builds the widget).
