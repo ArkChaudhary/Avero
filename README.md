@@ -1,32 +1,33 @@
-
 # Avero
 
 An intelligent business assistant designed to simplify business
 operations, improve customer engagement, and support data-driven
 decisions.
 
-## Current Development Stage
+## Current goal
 
-Foundation setup.
+Website FAQ chatbot first (PRD Revision 1.3): answer questions about company
+policies and product descriptions from approved content files, served by one
+FastAPI app with a hosted model. The paused sales/search work remains in the
+repo but is not exposed.
 
-## Technology Stack
+## Current development stage
+
+FAQ chatbot (C0-C5). Sales/search pipeline is paused (see `docs/sales_spike.md`).
+
+## Technology stack
 
 - Python
-- Pandas
-- Pydantic
-- SQLAlchemy
-- SQLite
 - FastAPI
+- Pydantic / pydantic-settings
 - Pytest
 
-## Project Modules
+## Quick start (FAQ chatbot)
 
-- Sales Agent: Product discovery and customer assistance.
-- Reviews Agent: Review collection and analysis.
-- Catalogue pipeline: Validated, idempotent imports and search-index refresh.
-- Analyst Agent: Business analytics and insights.
+Run instructions will be added once C3 (FastAPI app) is implemented. The
+existing sales/search pipeline still runs with its own scripts (see below).
 
-## Quick start
+## Existing sales/search pipeline (paused)
 
 1. Create and activate a Python 3.10 virtual environment, then install
    dependencies:
@@ -71,19 +72,17 @@ Foundation setup.
 
 ## Documentation
 
-- `docs/architecture.md` - architecture, layout, derived objects, and the sales
-  message flow.
-- `docs/sales_spike.md` - spike flow, notebook cell order, Drive layout, and the
-  M1 checklist.
+- `docs/PRD.md` - product requirements (Revision 1.3 sets the current goal).
+- `docs/architecture.md` - architecture, layout, and the FAQ/sales flows.
+- `docs/sales_spike.md` - paused spike notes and M1 checklist.
 - `docs/execution_outcomes.md` - measured outcomes (E0 speed fix, P4B
   embeddings/hybrid, P4S spike findings).
-- `docs/canonical_schema.md` / `docs/PRD.md` - data contract and product
-  requirements.
+- `docs/canonical_schema.md` - data contract.
 
-## Development Principles
+## Development principles
 
 - Keep modules small and maintainable.
 - Validate data before processing.
 - Keep business logic separate from AI-generated responses.
-- Require confirmation before administrative changes.
+- Never invent company policies, prices, or product facts.
 - Test functionality before integration.
