@@ -24,8 +24,15 @@ FAQ chatbot (C0-C5). Sales/search pipeline is paused (see `docs/sales_spike.md`)
 
 ## Quick start (FAQ chatbot)
 
-Run instructions will be added once C3 (FastAPI app) is implemented. The
-existing sales/search pipeline still runs with its own scripts (see below).
+The FAQ module (C2) loads approved content from `content/policies.md` and
+`content/products.md` at startup and answers via a hosted `ChatModel`. The
+FastAPI app/run command will be added in C3.
+
+Run the fast test suite (covers FAQ module + existing tests):
+
+```bash
+python -m pytest -m "not slow" -q
+```
 
 ## Existing sales/search pipeline (paused)
 

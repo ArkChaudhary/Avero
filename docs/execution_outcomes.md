@@ -1045,3 +1045,12 @@ database, were always correct. Failures found, and the card that fixes each:
 ## B0 to B9: hardening batch (agent report)
 
 Reported: 396 non-slow and 3 slow tests passed. All changes were uncommitted at the time of the report. The threshold sweep and the manual M1 retest were not run. Development then moved to the website FAQ chatbot (PRD Revision 1.3).
+
+## C2: FAQ answer module (implemented)
+
+- Added `services/faq.py` (`FaqService`): loads `content/policies.md` + `content/products.md` at startup, strips TODO lines, fails on missing/oversized content (limit 30,000 chars, configurable). Message limit 500 chars.
+- Empty/smalltalk/injection return canned FAQ replies with no model call (reuses `services.message_parse.parse_flags`).
+- Answers use `ChatModel` with a content-only system prompt and last 3 exchanges. Model failure/empty reply -> fallback with contact line. Replies containing numbers/links not present in content -> fallback.
+- Demo content copied to `content/` from owner-supplied `docs/policies.md` and `docs/products.md` without wording changes (kept in docs as supplied).
+- Tests: `python -m pytest -m "not slow" -q` -> 421 passed, 3 deselected (includes 17 new FAQ tests). No real model calls.
+- Deviation: content was supplied in `docs/` (not `content/`); copied unchanged to `content/` for the module.

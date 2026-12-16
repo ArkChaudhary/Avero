@@ -57,9 +57,13 @@
 
 Rule: customer-visible facts (names, prices, currency, links, which items are shown) are rendered by code from retrieved catalogue rows; the model only supplies intent/choice text that is validated against those rows.
 
-## Website FAQ chatbot (current goal, to be built)
+## Website FAQ chatbot
 
-Flow: browser → `POST /api/chat` → `services/faq.py` → hosted model behind `ChatModel`. Knowledge comes only from `content/*.md`, loaded at startup. No database or retrieval. Sessions are in memory, so run one worker. The sales flow is separate and not exposed.
+Flow: browser -> \POST /api/chat\ -> \services/faq.py\ -> hosted model behind \ChatModel\. Knowledge comes only from \content/*.md\, loaded at startup. No database or retrieval. Sessions are in memory, so run one worker. The sales flow is separate and not exposed.
+
+- \services/faq.py\ - loads approved content (\content/policies.md\, \content/products.md\), removes TODO lines, answers via \ChatModel\ (last 3 exchanges), and falls back on model failure or ungrounded numbers/links. Empty/smalltalk/injection messages return canned replies with no model call.
+- \content/\ - approved FAQ content (demo data). Content limit 30,000 characters (configurable); message limit 500 characters.
+- API/web serving (C3/C4) not built yet.
 
 ## Database Tables
 
