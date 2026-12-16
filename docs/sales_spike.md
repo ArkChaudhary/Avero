@@ -1,5 +1,7 @@
 # Sales spike (S0-S3, D3, N1, P4B)
 
+> Paused. See PRD Revision 1.3.
+
 A small, dependency-free spike that proves the sales loop end to end: extract
 intent, search the real catalogue (keyword or hybrid), and compose a grounded
 answer. It deliberately excludes promotions, admin actions, reviews and FastAPI.

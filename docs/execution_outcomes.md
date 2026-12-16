@@ -1041,3 +1041,7 @@ database, were always correct. Failures found, and the card that fixes each:
   convenience, not a customer-facing currency control.
 - The real catalogue (Excel) is not yet supported; the pipeline imports the IKEA
   CSV shape.
+
+## B0 to B9: hardening batch (agent report)
+
+Reported: 396 non-slow and 3 slow tests passed. All changes were uncommitted at the time of the report. The threshold sweep and the manual M1 retest were not run. Development then moved to the website FAQ chatbot (PRD Revision 1.3).

@@ -1,4 +1,3 @@
-
 # Avero: Initial Architecture
 
 ## Design Principles
@@ -11,7 +10,7 @@
 
 ## Planned Components
 
-- Agents: Sales, Reviews, Admin, Analyst.
+- Agents: Sales, Reviews, Analyst (all paused, see PRD Revision 1.3).
 - Intelligence: Retrieval, embeddings, recommendations.
 - Services: Catalogue, orders, reviews, analytics.
 - Core: Configuration, database, schemas, logging.
@@ -57,6 +56,10 @@
 10. Compose a grounded answer from the retrieved hits, remember the intent and shown hits, and return a `SalesReply` with `route` in {`search`, `refinement`, `smalltalk`, `injection`, `ask`} and timings.
 
 Rule: customer-visible facts (names, prices, currency, links, which items are shown) are rendered by code from retrieved catalogue rows; the model only supplies intent/choice text that is validated against those rows.
+
+## Website FAQ chatbot (current goal, to be built)
+
+Flow: browser → `POST /api/chat` → `services/faq.py` → hosted model behind `ChatModel`. Knowledge comes only from `content/*.md`, loaded at startup. No database or retrieval. Sessions are in memory, so run one worker. The sales flow is separate and not exposed.
 
 ## Database Tables
 

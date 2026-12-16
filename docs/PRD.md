@@ -8,6 +8,14 @@ Version 1.1
 
 English-first
 
+## **Revision 1.3: website FAQ chatbot first**
+
+The first release is a website chatbot that answers questions about company policies and product descriptions from approved content files. It does not use product search, embeddings or the IKEA data. One FastAPI app serves the website and the API on one server, using a hosted model.
+
+Later, not yet designed: a QR code sent with each product leads to the website, where the customer logs in to get a next-order discount, leave a review or ask about bulk orders. The aim is a direct relationship with end customers, whose details the intermediate seller does not share.
+
+Paused: sales agent, hybrid tuning, review and analyst agents, relationships, recommendations, WhatsApp. This revision overrides conflicting priorities, acceptance criteria and next steps below. Task cards: `claude/tasks_faq_chatbot.md`.
+
 ## **Revision 1.1: what changed and why**
 
 Findings from the first live pipeline test (Colab sales spike) and the vague-query evaluation changed the plan:
@@ -769,7 +777,7 @@ We will preserve the interfaces needed for these capabilities without paying the
 
 Current position: P0 to P3 are done; P4A, P4B, P4D and P4S are done in their first form; P4C is partly done (model interface exists, routing still to do). The sales flow now uses code-side flags, deterministic price bounds/currency checks, refinement-without-model, and a reason validator. Hybrid retrieval and the E0 speed fix are in place; the hybrid threshold is pending sweep.
 
-Next tasks, in order:
+Earlier next tasks (paused by Revision 1.3; the current plan is in `claude/tasks_faq_chatbot.md`):
 
 1. Rerun M1 (manual spike) in GB with the latest sales-logic changes and record the log in `evaluation/spike_manual_log.md`.
 2. Run the threshold sweep and set the hybrid defaults (produce `evaluation/threshold_sweep.json`).
